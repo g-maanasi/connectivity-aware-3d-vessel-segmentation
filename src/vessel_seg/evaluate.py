@@ -15,10 +15,20 @@ import torch
 from monai.inferers import sliding_window_inference
 
 from .data import discover_cases, load_case
-from .metrics import METRICS, bootstrap_ci, compute_metrics
+from .metrics import METRICS, bootstrap_ci, compute_metrics, fragmentation
 from .model import build_model
 from .postprocess import keep_largest_components
 from .train import get_device
+
+# Segmentation scores evaluate the optionally filtered prediction;
+# connectivity diagnostics explicitly describe both raw and filtered masks.
+REPORT_METRICS = tuple(
+    key for key in METRICS
+    if key not in ("n_components", "largest_component_fraction")
+) + (
+    "raw_n_components", "raw_largest_component_fraction",
+    "filtered_n_components", "filtered_largest_component_fraction",
+)
 
 
 def write_csv(path, rows):
@@ -49,6 +59,26 @@ def predict(model, image, device):
             overlap=0.25, sw_device=device, device=torch.device("cpu"),
         )
         return logits.argmax(dim=1)[0].numpy().astype(bool)
+
+
+def score_prediction(raw_pred, truth, spacing, keep_largest=0):
+    """Score the chosen mask but preserve unmodified model fragmentation.
+
+    With keep_largest=0, the raw and filtered fragmentation values are equal.
+    """
+    raw_count, raw_fraction = fragmentation(raw_pred)
+    pred = (keep_largest_components(raw_pred, keep_largest)
+            if keep_largest else raw_pred)
+    scores = compute_metrics(pred, truth, spacing)
+    filtered_count = scores.pop("n_components")
+    filtered_fraction = scores.pop("largest_component_fraction")
+    scores.update({
+        "raw_n_components": float(raw_count),
+        "raw_largest_component_fraction": raw_fraction,
+        "filtered_n_components": filtered_count,
+        "filtered_largest_component_fraction": filtered_fraction,
+    })
+    return pred, scores
 
 
 def save_comparison(path, image, truth, predictions):
@@ -109,10 +139,10 @@ def evaluate(args):
         previews = {}
 
         for mode, model in models.items():
-            pred = predict(model, volume.image, device)
-            if args.keep_largest:
-                pred = keep_largest_components(pred, args.keep_largest)
-            scores = compute_metrics(pred, truth, spacing)
+            raw_pred = predict(model, volume.image, device)
+            pred, scores = score_prediction(
+                raw_pred, truth, spacing, keep_largest=args.keep_largest
+            )
             
             # Calculate the proportion of predicted vessels that are correct
             true_positive = np.count_nonzero(pred & truth)
@@ -140,7 +170,7 @@ def evaluate(args):
     summary = []
     for mode in args.modes:
         selected = [r for r in rows if r["mode"] == mode]
-        for metric in METRICS:
+        for metric in REPORT_METRICS:
             mean, low, high, n = bootstrap_ci([r[metric] for r in selected])
             summary.append({"mode": mode, "metric": metric, "mean": mean,
                             "ci_low": low, "ci_high": high, "valid_cases": n})
@@ -156,7 +186,7 @@ def evaluate(args):
             for mode in args.modes:
                 selected = [r for r in rows
                             if r["mode"] == mode and r["case_id"].startswith(cohort + "/")]
-                for metric in METRICS:
+                for metric in REPORT_METRICS:
                     mean, low, high, n = bootstrap_ci([r[metric] for r in selected])
                     by_cohort.append({"cohort": cohort, "mode": mode, "metric": metric,
                                       "mean": mean, "ci_low": low, "ci_high": high,
@@ -169,7 +199,7 @@ def evaluate(args):
         by_mode = {mode: {r["case_id"]: r for r in rows if r["mode"] == mode}
                    for mode in args.modes}
         paired = []
-        for metric in METRICS:
+        for metric in REPORT_METRICS:
             differences = [by_mode["combined"][c][metric] -
                            by_mode["baseline"][c][metric] for c in case_ids]
             mean, low, high, n = bootstrap_ci(differences)

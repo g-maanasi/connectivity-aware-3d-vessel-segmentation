@@ -11,6 +11,8 @@ import csv
 import json
 import random
 import time
+import filecmp
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -174,6 +176,41 @@ def run_cases(
     )
     return mean_loss, val_dice
 
+def preserve_best_checkpoint(resume_path, output_dir, mode, best_dice, resumed_epoch):
+    """Carry the best checkpoint into a resumed run's destination safely.
+
+    A last.pt contains the *latest* model, which may not be the *best* model.
+    Require the corresponding best.pt rather than silently relabeling last.pt.
+    """
+    source_best = (resume_path if resume_path.name == "best.pt"
+                   else resume_path.parent / "best.pt")
+    if not source_best.is_file():
+        raise FileNotFoundError(
+            f"Cannot resume without the previous best checkpoint: {source_best}"
+        )
+
+    prior = torch.load(source_best, map_location="cpu", weights_only=True)
+    if prior.get("mode") != mode:
+        raise ValueError(f"Best checkpoint mode mismatch in {source_best}")
+    if int(prior.get("epoch", -1)) > resumed_epoch:
+        raise ValueError("The best checkpoint is newer than the resume checkpoint")
+    if not np.isclose(float(prior.get("val_dice", float("nan"))),
+                      float(best_dice), rtol=0, atol=1e-7):
+        raise ValueError(
+            "best.pt validation Dice does not match the best score in --resume"
+        )
+
+    target_best = output_dir / "best.pt"
+    if target_best.exists():
+        if not filecmp.cmp(source_best, target_best, shallow=False):
+            raise FileExistsError(
+                f"Refusing to replace unrelated existing best checkpoint: {target_best}"
+            )
+    else:
+        shutil.copy2(source_best, target_best)
+    return target_best
+
+
 def train(args):
     """Train the vessel segmentation model and save the best checkpoint."""
 
@@ -244,6 +281,9 @@ def train(args):
             optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
         start_epoch = checkpoint["epoch"] + 1
         best_dice = checkpoint.get("best_dice", checkpoint.get("val_dice", -1.0))
+        preserve_best_checkpoint(
+            args.resume, output_dir, args.mode, best_dice, checkpoint["epoch"]
+        )
         print(f"Resumed from {args.resume} at epoch {checkpoint['epoch']} "
               f"(best val Dice so far: {best_dice:.4f})")
 

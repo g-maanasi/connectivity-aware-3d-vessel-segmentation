@@ -22,6 +22,7 @@ CHECKPOINTS = {
 FIELDS = (
     "case_id", "mode", "threshold", "dice", "cldice", "recall",
     "precision", "hd95_mm", "predicted_to_true_volume",
+    "n_components", "largest_component_fraction",
 )
 METRICS = FIELDS[3:]
 
@@ -111,7 +112,13 @@ def main():
     previous = []
     if not needs_header:
         with csv_path.open(newline="") as f:
-            previous = list(csv.DictReader(f))
+            reader = csv.DictReader(f)
+            if reader.fieldnames != list(FIELDS):
+                raise ValueError(
+                    "Existing per_case_metrics.csv uses an outdated CSV schema. "
+                    "Use a new --output directory to avoid mixing incompatible results."
+                )
+            previous = list(reader)
     finished = {(r["case_id"], r["mode"], r["threshold"]) for r in previous}
 
     device = get_device(args.device)

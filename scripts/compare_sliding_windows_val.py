@@ -35,10 +35,12 @@ FIELDS = [
     "case_id", "mode", "overlap", "blend", "threshold", "dice", "cldice",
     "recall", "precision", "hd95_mm", "predicted_to_true_volume",
     "inference_seconds", "valid_prediction_voxels", "reference_voxels",
+    "n_components", "largest_component_fraction",
 ]
 METRICS = [
     "dice", "cldice", "recall", "precision", "hd95_mm",
     "predicted_to_true_volume", "inference_seconds",
+    "n_components", "largest_component_fraction",
 ]
 
 
@@ -156,7 +158,13 @@ def main():
     previous = []
     if csv_path.exists():
         with csv_path.open(newline="") as f:
-            previous = list(csv.DictReader(f))
+            reader = csv.DictReader(f)
+            if reader.fieldnames != FIELDS:
+                raise ValueError(
+                    "Existing per_case_metrics.csv uses an outdated CSV schema. "
+                    "Use a new --output directory to avoid mixing incompatible results."
+                )
+            previous = list(reader)
     completed = {(r["case_id"], r["mode"], r["overlap"], r["blend"]) for r in previous}
 
     device = get_device(args.device)
