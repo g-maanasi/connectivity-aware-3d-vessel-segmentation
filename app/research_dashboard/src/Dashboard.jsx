@@ -338,7 +338,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
           </span>
         </div>
         <nav aria-label="Main navigation">
-          {["Viewer", "Experiments", "About", "Tutorial"].map((page) => (
+          {["About", "Tutorial", "Viewer", "Experiments"].map((page) => (
             <button
               key={page}
               className={ui.page === page ? "active" : ""}
