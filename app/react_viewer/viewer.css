@@ -1,0 +1,100 @@
+.vessel-viewer {
+  color: var(--vessel-text, #eef3fa);
+  font-family: var(--st-font, system-ui, sans-serif);
+}
+
+.viewer-controls,
+.slice-panel {
+  border: 1px solid var(--vessel-border, #35445a);
+  border-radius: 12px;
+  background: var(--vessel-surface, #151e2c);
+}
+
+.viewer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.85rem 1.5rem;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.viewer-controls label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.viewer-controls select {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--vessel-border, #35445a);
+  border-radius: 8px;
+  background: var(--vessel-control, #1d293a);
+  color: inherit;
+  font: inherit;
+}
+
+.viewer-controls input {
+  accent-color: var(--vessel-accent, #67e8f9);
+}
+
+.viewer-controls :is(input, select):focus-visible {
+  outline: 2px solid var(--vessel-accent, #67e8f9);
+  outline-offset: 3px;
+}
+
+.viewer-controls .reference-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+}
+
+.slice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.slice-panel {
+  overflow: hidden;
+}
+
+.slice-panel h3 {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-left: 4px solid;
+  color: inherit;
+  font-size: 1rem;
+}
+
+.slice-image {
+  position: relative;
+  background: #000;
+}
+
+.slice-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.slice-image .slice-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.slice-note {
+  margin: 0;
+  padding: 0.65rem 0.9rem;
+  color: var(--vessel-muted, #b3c0d2);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .slice-grid {
+    grid-template-columns: 1fr;
+  }
+}

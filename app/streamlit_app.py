@@ -1,429 +1,368 @@
-"""Frontend for connectivity-aware 3D vessel segmentation.
-
-Browse cases under runs/demo/<case_id>/, compare the baseline and the
-connectivity-aware U-Net against the ground truth on orthogonal CTA slices,
-inspect per-case metrics (Dice, clDice, recall, HD95), and view the vessel
-trees in 3D.
-
-Expected layout per case (all NIfTI, same voxel grid as the scan):
-    runs/demo/<case_id>/scan.nii.gz
-    runs/demo/<case_id>/ground_truth.nii.gz   (optional)
-    runs/demo/<case_id>/baseline.nii.gz       (optional)
-    runs/demo/<case_id>/connectivity.nii.gz   (optional)
-
-Run with:  streamlit run app/streamlit_app.py
-"""
+"""Aortic Vessel Explorer: a React dashboard served by Streamlit."""
 
 from __future__ import annotations
 
-#import libraries
-
+import base64
+import gzip
 import sys
 import tempfile
+from io import BytesIO
 from pathlib import Path
+
+# Configure paths before importing project modules.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+for directory in (REPO_ROOT / "src", REPO_ROOT / "app"):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
 
 import nibabel as nib
 import numpy as np
-import pandas as pd
 import streamlit as st
-from vessel_seg.model_registry import MODEL_PATHS
+from PIL import Image
+from scipy.ndimage import binary_erosion
+from skimage.measure import marching_cubes
 
-#Set repo and demo directory
+from research_dashboard import mount_dashboard
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-DEMO_DIR = REPO_ROOT / "app" / "demo_cases"
+KEY = "aortic_dashboard"
 
-sys.path.insert(0, str(REPO_ROOT / "src"))
+# Keep this as a dictionary: the dashboard looks up models by their IDs.
+MODELS = {
+    "baseline": (
+        "Baseline U-Net",
+        "baseline.nii.gz",
+        (185, 83, 83),
+    ),
+    "combined": (
+        "Combined U-Net",
+        "combined.nii.gz",
+        (44, 160, 140),
+    ),
+    "connectivity": (
+        "Connectivity-aware U-Net",
+        "connectivity.nii.gz",
+        (148, 115, 214),
+    ),
+    "truth": (
+        "Ground truth",
+        "ground_truth.nii.gz",
+        (235, 182, 55),
+    ),
+}
 
-from vessel_seg.metrics import compute_metrics  # noqa: E402
+PLANES = {
+    "Axial": 2,
+    "Coronal": 1,
+    "Sagittal": 0,
+}
 
-#Various models available for viewing 
+METRICS = ("dice", "cldice", "recall", "hd95_mm")
 
-MODELS = (
-    ("Baseline U-Net", "baseline.nii.gz", (251, 146, 60)),
-    ("Connectivity-aware U-Net", "connectivity.nii.gz", (167, 139, 250)),
-    ("Combined U-Net", "combined.nii.gz", (56, 189, 248)),
+DEFAULT_UI = dict(
+    page="About",
+    theme="Light",
+    themePreference="Auto",
+    case="",
+    model="combined",
+    mesh="combined",
+    plane="Axial",
+    index=None,
 )
-TRUTH_FILE = ("Ground truth", "ground_truth.nii.gz", (45, 212, 191))  # teal
-#Three directions to view the scan, Axial is horizontal, Coronal is front to back and Sagittal is left to right
-PLANES = {"Axial": 2, "Coronal": 1, "Sagittal": 0}
-ERROR_COLORS = {
-    "True positive": (74, 222, 128),   # green  – predicted vessel, is vessel
-    "False positive": (248, 113, 113), # red    – predicted vessel, not vessel
-    "False negative": (96, 165, 250),  # blue   – missed vessel
-}
-METRIC_LABELS = {
-    "dice": "Dice ↑",
-    "cldice": "clDice ↑",
-    "recall": "Recall ↑",
-    "hd95_mm": "HD95 (mm) ↓",
-}
 
-
-@st.cache_resource
-def load_trained_model(checkpoint_path):
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
-    model = build_model()
-    model.load_state_dict(checkpoint["model_state_dict"])
-    return model.eval()
-
-# --------------------------------------------------------------------------- #
-# Loading 
-# --------------------------------------------------------------------------- #
-@st.cache_data(max_entries=8, show_spinner=False)
-def load_volume(path: str, modified_at: int) -> tuple[np.ndarray, np.ndarray]:
-    """Load a NIfTI volume in canonical (RAS) orientation."""
-    volume = nib.as_closest_canonical(nib.load(path))
-    if len(volume.shape) != 3:
+@st.cache_data(max_entries=10, show_spinner=False)
+def load_volume(path, modified):
+    image = nib.as_closest_canonical(nib.load(path))
+    if len(image.shape) != 3:
         raise ValueError(f"{Path(path).name} must contain a 3D volume.")
-    return volume.get_fdata(dtype=np.float32), volume.affine
+    return image.get_fdata(dtype=np.float32), image.affine
 
 
-def voxel_spacing(affine: np.ndarray) -> tuple[float, float, float]:
-    """Voxel edge lengths in millimeters, one per axis."""
-    return tuple(float(x) for x in np.sqrt((affine[:3, :3] ** 2).sum(axis=0)))
-
-
-def load_mask(case_dir: Path, filename: str, scan_shape, scan_affine):
-    """Return a boolean mask aligned to the scan, or (None, reason)."""
-    path = case_dir / filename
+def load_mask(path, scan_shape, scan_affine):
     if not path.is_file():
-        return None, "not exported yet"
+        return None, "Prediction file unavailable"
     try:
         mask, affine = load_volume(str(path), path.stat().st_mtime_ns)
     except (OSError, ValueError, nib.filebasedimages.ImageFileError) as error:
-        return None, f"unreadable ({error})"
-    if mask.shape != scan_shape or not np.allclose(affine, scan_affine, atol=1e-3, rtol=0):
-        return None, "different voxel grid than the scan"
+        return None, str(error)
+    if mask.shape != scan_shape or not np.allclose(
+        affine, scan_affine, atol=1e-3, rtol=0
+    ):
+        return None, "Mask and scan have different voxel grids"
     return mask > 0.5, None
 
 
-def discover_cases() -> dict[str, Path]:
-    if not DEMO_DIR.is_dir():
-        return {}
-    return {
-        path.parent.relative_to(DEMO_DIR).as_posix(): path.parent
-        for path in sorted(DEMO_DIR.rglob("scan.nii.gz"))
-    }
+def cases_available():
+    cases = {}
+    for root in (REPO_ROOT / "app/demo_cases", REPO_ROOT / "runs/demo"):
+        if root.is_dir():
+            for scan in sorted(root.rglob("scan.nii.gz")):
+                key = f"{root.relative_to(REPO_ROOT)}/{scan.parent.relative_to(root)}"
+                cases[key] = scan.parent
+    uploaded = st.session_state.get("uploaded_case")
+    if uploaded:
+        cases["Uploaded case"] = Path(uploaded)
+    return cases
 
 
-# --------------------------------------------------------------------------- #
-# 2D rendering
-# --------------------------------------------------------------------------- #
-def take_slice(volume: np.ndarray, axis: int, index: int) -> np.ndarray:
-    return np.take(volume, index, axis=axis)
+def image_url(array):
+    with BytesIO() as buffer:
+        Image.fromarray(np.asarray(array, dtype=np.uint8)).save(buffer, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
-def to_display(slice_2d: np.ndarray, window: tuple[float, float]) -> np.ndarray:
-    """Windowed grayscale slice as uint8 RGB, radiology orientation."""
-    low, high = window
-    gray = np.clip((slice_2d - low) / max(high - low, 1e-6), 0, 1) * 255
-    return np.rot90(np.repeat(gray[..., None], 3, axis=-1))
-
-
-def blend(rgb: np.ndarray, region: np.ndarray, color, opacity: float) -> None:
-    rgb[region] = (1 - opacity) * rgb[region] + opacity * np.asarray(color, dtype=float)
-
-
-def render_overlay(ct, mask, color, window, opacity):
-    rgb = to_display(ct, window)
-    if mask is not None:
-        blend(rgb, np.rot90(mask), color, opacity)
-    return rgb.astype(np.uint8)
-
-
-def render_errors(ct, pred, truth, window, opacity):
-    rgb = to_display(ct, window)
-    p, t = np.rot90(pred), np.rot90(truth)
-    blend(rgb, p & t, ERROR_COLORS["True positive"], opacity)
-    blend(rgb, p & ~t, ERROR_COLORS["False positive"], opacity)
-    blend(rgb, ~p & t, ERROR_COLORS["False negative"], opacity)
-    return rgb.astype(np.uint8)
-
-
-# --------------------------------------------------------------------------- #
-# Metrics + 3D
-# --------------------------------------------------------------------------- #
-@st.cache_data(max_entries=16, show_spinner=False)
-def cached_metrics(pred_path: str, truth_path: str, pred_mtime: int, truth_mtime: int,
-                   spacing: tuple[float, float, float]) -> dict:
-    pred, _ = load_volume(pred_path, pred_mtime)
-    truth, _ = load_volume(truth_path, truth_mtime)
-    return compute_metrics(pred > 0.5, truth > 0.5, spacing)
+def mask_url(mask, color):
+    rgba = np.zeros((*mask.shape, 4), dtype=np.uint8)
+    rgba[mask] = (*color, 255)
+    return image_url(rgba)
 
 
 @st.cache_data(max_entries=8, show_spinner=False)
-def mask_mesh(path: str, modified_at: int, spacing: tuple[float, float, float],
-              max_voxels: int = 2_500_000):
-    """Marching-cubes mesh (verts in mm, faces) of a binary mask, downsampled for speed."""
-    from skimage.measure import marching_cubes
+def intensity_window(path, modified):
+    scan, _ = load_volume(path, modified)
+    finite = scan[np.isfinite(scan)]
+    if not finite.size:
+        return 0.0, 1.0
+    low, high = np.percentile(finite, [1, 99.5])
+    return float(low), float(max(high, low + 1e-6))
 
-    mask, _ = load_volume(path, modified_at)
-    mask = mask > 0.5
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def surface_asset(path, modified):
+    values, affine = load_volume(path, modified)
+    mask = values > 0.5
     if not mask.any():
         return None
-    step = 1
-    while mask[::step, ::step, ::step].size > max_voxels:
-        step += 1
-    small = mask[::step, ::step, ::step].astype(np.float32)
-    sp = tuple(s * step for s in spacing)
-    try:
-        verts, faces, _, _ = marching_cubes(small, level=0.5, spacing=sp)
-    except (ValueError, RuntimeError):
+    # Display-only approximation. Case metrics always use the original masks.
+    step = max(1, int(np.ceil(max(mask.shape) / 160)))
+    small = mask[::step, ::step, ::step]
+    if not small.any():
         return None
-    return verts, faces
-
-
-def plot_meshes(meshes: list[tuple[str, tuple, tuple[int, int, int]]]):
-    import plotly.graph_objects as go
-
-    figure = go.Figure()
-    for name, (verts, faces), color in meshes:
-        figure.add_trace(go.Mesh3d(
-            x=verts[:, 0], y=verts[:, 1], z=verts[:, 2],
-            i=faces[:, 0], j=faces[:, 1], k=faces[:, 2],
-            color=f"rgb{color}", opacity=0.55, name=name, showlegend=True,
-        ))
-    figure.update_layout(
-        height=640, margin=dict(l=0, r=0, t=10, b=0),
-        scene=dict(aspectmode="data",
-                   xaxis_title="x (mm)", yaxis_title="y (mm)", zaxis_title="z (mm)"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.0),
+    spacing = np.linalg.norm(affine[:3, :3], axis=0) * step
+    vertices, faces, _, _ = marching_cubes(
+        np.pad(small.astype(np.float32), 1), 0.5, spacing=spacing
     )
-    return figure
+    vertices -= spacing
+    # The volume uses x-fastest order for WebGL's Data3DTexture.
+    volume = np.ascontiguousarray(np.transpose(small, (2, 1, 0)), dtype=np.uint8) * 255
+    return dict(
+        vertices=vertices.astype(np.float32).ravel().tolist(),
+        faces=faces.ravel().tolist(),
+        volume=base64.b64encode(volume.tobytes()).decode(),
+        shape=list(small.shape),
+        size=(np.asarray(small.shape) * spacing).tolist(),
+        key=f"{path}:{modified}",
+    )
 
 
-# --------------------------------------------------------------------------- #
-# Upload support
-# --------------------------------------------------------------------------- #
-def save_uploads(uploads) -> Path | None:
-    """Persist uploaded NIfTI files as an ad-hoc case; return its directory."""
-    named = {}
-    for item in uploads:
-        stem = item.name.lower()
-        for _, filename, _ in (TRUTH_FILE, *MODELS):
-            if stem.startswith(filename.split(".")[0]):
-                named[filename] = item
-        if stem.startswith("scan"):
-            named["scan.nii.gz"] = item
-    if "scan.nii.gz" not in named:
-        return None
-    case_dir = Path(tempfile.mkdtemp(prefix="vessel_case_"))
-    for filename, item in named.items():
-        (case_dir / filename).write_bytes(item.getvalue())
-    return case_dir
+@st.cache_data(max_entries=24, show_spinner=False)
+def score_case(pred_path, pred_modified, truth_path, truth_modified):
+    from vessel_seg.metrics import compute_metrics
+
+    pred, affine = load_volume(pred_path, pred_modified)
+    truth, _ = load_volume(truth_path, truth_modified)
+    scores = compute_metrics(
+        pred > 0.5, truth > 0.5, np.linalg.norm(affine[:3, :3], axis=0)
+    )
+    return {
+        key: float(scores[key]) if np.isfinite(scores[key]) else None for key in METRICS
+    }
 
 
-# --------------------------------------------------------------------------- #
-# App
-# --------------------------------------------------------------------------- #
-def main() -> None:
-    st.set_page_config(page_title="Vessel Segmentation Viewer", layout="wide", page_icon="🩸")
-    st.title("Connectivity-aware 3D vessel segmentation")
-    st.caption("Baseline (Dice+CE) vs connectivity-aware (Dice+clDice) U-Net on AVT CTA scans.")
+def read_ui():
+    component = st.session_state.get(KEY, {})
+    ui = {**DEFAULT_UI, **(component.get("ui") or {})}
+    forced = st.session_state.pop("forced_ui", None)
+    if forced:
+        ui.update(forced)
+        if KEY in st.session_state:
+            st.session_state[KEY]["ui"] = ui
+    if ui["page"] not in ("About", "Viewer", "Experiments", "Tutorial"):
+        ui["page"] = "About"
+    if ui["plane"] not in PLANES:
+        ui["plane"] = "Axial"
+    return ui
 
-    # ---------------- case selection ----------------
-    cases = discover_cases()
-    st.sidebar.header("Case")
-    source = st.sidebar.radio("Source", ["Demo cases", "Upload files"],
-                              horizontal=True, label_visibility="collapsed")
 
-    if source == "Upload files":
-        uploads = st.sidebar.file_uploader(
-            "NIfTI files — names must start with scan / ground_truth / baseline / connectivity",
-            type=["gz", "nii"], accept_multiple_files=True,
-        )
-        case_dir = save_uploads(uploads) if uploads else None
-        case_id = "uploaded case"
-        if uploads and case_dir is None:
-            st.sidebar.error("Include a file named scan.nii.gz.")
-        if case_dir is None:
-            st.info("Upload at least `scan.nii.gz` (plus any masks) to open the viewer.")
-            st.stop()
-    else:
-        if not cases:
-            with st.spinner("No cases found — generating a synthetic demo case…"):
-                import make_demo_case
-                make_demo_case.main()
-            cases = discover_cases()
-        if not cases:
-            st.info(
-                "No demo cases found. Add `runs/demo/<case_id>/scan.nii.gz` "
-                "(plus mask files) or switch to **Upload files** in the sidebar."
+def request_action():
+    component = st.session_state.get(KEY, {})
+    if component.get("action"):
+        st.session_state["pending_action"] = component["action"]
+
+
+@st.dialog("Upload CT volume and masks", width="large")
+def upload_dialog():
+    st.write(
+        "Choose scan.nii or scan.nii.gz and any matching ground_truth, baseline, combined, or connectivity masks."
+    )
+    files = st.file_uploader(
+        "NIfTI files", type=["nii", "gz"], accept_multiple_files=True
+    )
+    if st.button("Load case", type="primary"):
+        named = {}
+        for file in files:
+            for name in ["scan.nii.gz", *[value[1] for value in MODELS.values()]]:
+                if file.name.lower().startswith(name.split(".")[0]):
+                    named[name] = file
+                    break
+        if "scan.nii.gz" not in named:
+            st.error("Include scan.nii or scan.nii.gz.")
+            return
+        folder = Path(tempfile.mkdtemp(prefix="aortic_upload_"))
+        for name, file in named.items():
+            content = file.getvalue()
+            if file.name.lower().endswith(".nii"):
+                content = gzip.compress(content)
+            (folder / name).write_bytes(content)
+        try:
+            load_volume(
+                str(folder / "scan.nii.gz"), (folder / "scan.nii.gz").stat().st_mtime_ns
             )
-            st.stop()
-        case_id = st.sidebar.selectbox("Case", list(cases))
-        case_dir = cases[case_id]
-
-    scan_path = case_dir / "scan.nii.gz"
-    try:
-        with st.spinner("Loading CTA…"):
-            scan, scan_affine = load_volume(str(scan_path), scan_path.stat().st_mtime_ns)
-    except (OSError, ValueError, nib.filebasedimages.ImageFileError) as error:
-        st.error(f"Could not open the CTA: {error}")
-        st.stop()
-    spacing = voxel_spacing(scan_affine)
-
-    truth, truth_issue = load_mask(case_dir, TRUTH_FILE[1], scan.shape, scan_affine)
-    masks: dict[str, np.ndarray] = {}
-    issues: dict[str, str] = {}
-    for title, filename, _ in MODELS:
-        mask, issue = load_mask(case_dir, filename, scan.shape, scan_affine)
-        if mask is not None:
-            masks[title] = mask
-        else:
-            issues[title] = issue
-
-    # ---------------- display controls ----------------
-    st.sidebar.header("Display")
-    plane_name = st.sidebar.radio("Plane", list(PLANES), horizontal=True)
-    axis = PLANES[plane_name]
-    n_slices = scan.shape[axis]
-
-    slice_key = f"slice:{case_id}:{plane_name}"
-    if st.sidebar.button("Jump to densest vessel slice",
-                         disabled=truth is None, use_container_width=True):
-        other = tuple(i for i in range(3) if i != axis)
-        st.session_state[slice_key] = int(np.argmax(truth.sum(axis=other))) + 1
-    slice_number = st.sidebar.slider(
-        plane_name + " slice", 1, max(n_slices, 2),
-        st.session_state.get(slice_key, (n_slices + 1) // 2), key=slice_key,
-    ) if n_slices > 1 else 1
-
-    finite = scan[np.isfinite(scan)]
-    lo, hi = (float(np.percentile(finite, 1)), float(np.percentile(finite, 99.5))) \
-        if finite.size else (0.0, 1.0)
-    if hi <= lo:
-        hi = lo + 1.0
-    window = st.sidebar.slider("Window (intensity range shown)", lo, hi, (lo, hi))
-    opacity = st.sidebar.slider("Overlay opacity", 0.0, 1.0, 0.45, 0.05)
-    mode = st.sidebar.radio(
-        "Overlay mode", ["Mask overlay", "Error map vs ground truth"],
-        disabled=truth is None,
-        help="Error map: green = correct vessel, red = false positive, blue = missed vessel.",
-    )
-
-    tab_slices, tab_metrics, tab_3d = st.tabs(["🩻 Slices", "📊 Metrics", "🧊 3D view"])
-
-    # ---------------- slices ----------------
-    with tab_slices:
-        st.caption(
-            f"Case **{case_id}** · {plane_name} slice {slice_number}/{n_slices} · "
-            f"shape {tuple(int(s) for s in scan.shape)} · "
-            f"spacing {spacing[0]:.2f}×{spacing[1]:.2f}×{spacing[2]:.2f} mm"
+        except (OSError, ValueError, nib.filebasedimages.ImageFileError) as error:
+            st.error(str(error))
+            return
+        st.session_state["uploaded_case"] = str(folder)
+        st.session_state["forced_ui"] = dict(
+            case="Uploaded case", page="Viewer", index=None
         )
-        index = slice_number - 1
-        ct = take_slice(scan, axis, index)
+        st.rerun()
 
-        panels = [TRUTH_FILE] + list(MODELS)
-        for column, (title, filename, color) in zip(st.columns(len(panels)), panels):
-            with column:
-                st.markdown(
-                    f'<div style="height:2.4rem;display:flex;align-items:center;'
-                    f'font-size:1.15rem;font-weight:600;border-bottom:1px solid #444;'
-                    f'margin-bottom:0.5rem;white-space:nowrap;overflow:hidden;'
-                    f'text-overflow:ellipsis">'
-                    f'<span style="color:rgb{color};margin-right:0.4rem">●</span>{title}</div>',
-                    unsafe_allow_html=True,
-                )
-                if title == TRUTH_FILE[0]:
-                    mask = truth
-                    issue = truth_issue
-                else:
-                    mask = masks.get(title)
-                    issue = issues.get(title)
 
-                note = None
-                if mask is None:
-                    note = f"Mask {issue}"
-                    image = render_overlay(ct, None, color, window, opacity)
-                elif mode == "Error map vs ground truth" and truth is not None \
-                        and title != TRUTH_FILE[0]:
-                    image = render_errors(ct, take_slice(mask, axis, index),
-                                          take_slice(truth, axis, index), window, opacity)
-                else:
-                    image = render_overlay(ct, take_slice(mask, axis, index),
-                                           color, window, opacity)
-                st.image(image, use_container_width=True)
-                if note:
-                    st.caption(note)
-
-        if mode == "Error map vs ground truth" and truth is not None:
-            st.markdown(
-                " ".join(
-                    f'<span style="color:rgb{c}">●</span> {name}&nbsp;&nbsp;'
-                    for name, c in ERROR_COLORS.items()
+def prepare_case(ui, cases, calculate):
+    if not cases:
+        return dict(
+            message="Upload a CTA scan or add a case under app/demo_cases/ or runs/demo/."
+        )
+    if ui["case"] not in cases:
+        ui["case"] = next(iter(cases))
+        ui["index"] = None
+    folder = cases[ui["case"]]
+    scan_path = folder / "scan.nii.gz"
+    scan_modified = scan_path.stat().st_mtime_ns
+    scan, affine = load_volume(str(scan_path), scan_modified)
+    masks, issues = {}, {}
+    for model, (_, filename, _) in MODELS.items():
+        masks[model], issues[model] = load_mask(folder / filename, scan.shape, affine)
+    if ui["model"] not in ("combined", "connectivity"):
+        ui["model"] = "combined"
+    axis = PLANES[ui["plane"]]
+    count = scan.shape[axis]
+    index = (
+        count // 2 if ui["index"] is None else max(0, min(int(ui["index"]), count - 1))
+    )
+    ui["index"] = index
+    ct = np.take(scan, index, axis=axis)
+    low, high = intensity_window(str(scan_path), scan_modified)
+    gray = np.rot90(
+        np.clip(
+            (np.nan_to_num(ct, nan=low, posinf=high, neginf=low) - low) / (high - low),
+            0,
+            1,
+        )
+    )
+    truth = masks["truth"]
+    truth_slice = (
+        np.rot90(np.take(truth, index, axis=axis)) if truth is not None else None
+    )
+    reference = (
+        mask_url(
+            truth_slice & ~binary_erosion(truth_slice, border_value=0), (240, 185, 48)
+        )
+        if truth_slice is not None
+        else None
+    )
+    panels = []
+    for model in ("baseline", ui["model"]):
+        mask = masks[model]
+        layer = np.rot90(np.take(mask, index, axis=axis)) if mask is not None else None
+        note = (
+            issues[model]
+            if layer is None
+            else ("No predicted vessel on this slice" if not layer.any() else None)
+        )
+        panels.append(
+            dict(
+                name=MODELS[model][0],
+                overlay=(
+                    mask_url(layer, MODELS[model][2]) if layer is not None else None
                 ),
-                unsafe_allow_html=True,
+                note=note,
             )
+        )
+    available = [
+        dict(id=model, label=MODELS[model][0])
+        for model, mask in masks.items()
+        if mask is not None
+    ]
+    if ui["mesh"] not in [item["id"] for item in available]:
+        ui["mesh"] = available[0]["id"] if available else "combined"
+    asset = None
+    if masks.get(ui["mesh"]) is not None:
+        path = folder / MODELS[ui["mesh"]][1]
+        asset = surface_asset(str(path), path.stat().st_mtime_ns)
+    signature = tuple(
+        (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+        for p in sorted(folder.glob("*.nii.gz"))
+    )
+    score_key = ("case_scores", str(folder), signature)
+    if calculate and truth is not None:
+        scores = {}
+        path_truth = folder / MODELS["truth"][1]
+        for model in ("baseline", "combined", "connectivity"):
+            if masks[model] is not None:
+                path = folder / MODELS[model][1]
+                scores[model] = score_case(
+                    str(path),
+                    path.stat().st_mtime_ns,
+                    str(path_truth),
+                    path_truth.stat().st_mtime_ns,
+                )
+        st.session_state[score_key] = scores
+    scores = st.session_state.get(score_key, {})
+    results = [
+        dict(model=MODELS[model][0], **scores.get(model, {}))
+        for model in ("baseline", ui["model"])
+    ]
+    return dict(
+        scan=image_url((gray * 255).astype(np.uint8)),
+        reference=reference,
+        panels=panels,
+        mesh=asset,
+        meshOptions=available,
+        results=results,
+        canScore=truth is not None,
+        sliceCount=count,
+        meshLabel=MODELS[ui["mesh"]][0],
+        spacing=np.linalg.norm(affine[:3, :3], axis=0).tolist(),
+        message=None,
+    )
 
-    # ---------------- metrics ----------------
-    with tab_metrics:
-        if truth is None:
-            st.info("Metrics need `ground_truth.nii.gz` on the same voxel grid as the scan.")
-        elif not masks:
-            st.info("Export at least one model prediction to compute metrics.")
-        else:
-            rows = []
-            truth_path = case_dir / TRUTH_FILE[1]
-            for title, filename, _ in MODELS:
-                if title not in masks:
-                    continue
-                pred_path = case_dir / filename
-                with st.spinner(f"Scoring {title}…"):
-                    scores = cached_metrics(
-                        str(pred_path), str(truth_path),
-                        pred_path.stat().st_mtime_ns, truth_path.stat().st_mtime_ns,
-                        spacing,
-                    )
-                rows.append({"Model": title} | {
-                    METRIC_LABELS[k]: scores[k] for k in METRIC_LABELS
-                })
-            table = pd.DataFrame(rows).set_index("Model")
-            st.dataframe(table.style.format("{:.4f}"), use_container_width=True)
 
-            if len(rows) == 2:
-                base, conn = rows[0], rows[1]
-                cols = st.columns(len(METRIC_LABELS))
-                for col, (key, label) in zip(cols, METRIC_LABELS.items()):
-                    delta = conn[label] - base[label]
-                    col.metric(
-                        label, f"{conn[label]:.4f}", f"{delta:+.4f} vs baseline",
-                        delta_color="inverse" if key == "hd95_mm" else "normal",
-                    )
-                st.caption("Deltas: connectivity-aware model relative to the baseline. "
-                           "↑ higher is better, ↓ lower is better.")
-
-    # ---------------- 3D ----------------
-    with tab_3d:
-        available = [(TRUTH_FILE[0], TRUTH_FILE[1], TRUTH_FILE[2])] if truth is not None else []
-        available += [(t, f, c) for t, f, c in MODELS if t in masks]
-        if not available:
-            st.info("No masks to render yet.")
-        else:
-            chosen = st.multiselect(
-                "Meshes to render", [t for t, _, _ in available],
-                default=[t for t, _, _ in available][:2],
-            )
-            meshes = []
-            for title, filename, color in available:
-                if title not in chosen:
-                    continue
-                path = case_dir / filename
-                with st.spinner(f"Meshing {title}…"):
-                    mesh = mask_mesh(str(path), path.stat().st_mtime_ns, spacing)
-                if mesh is not None:
-                    meshes.append((title, mesh, color))
-            if meshes:
-                try:
-                    st.plotly_chart(plot_meshes(meshes), use_container_width=True)
-                except ImportError:
-                    st.error("3D view needs plotly: `pip install plotly`.")
-                st.caption("Surfaces are shown in millimeters; drag to rotate, scroll to zoom. "
-                           "Disconnected fragments in the orange baseline mesh are exactly "
-                           "what the clDice loss is meant to fix.")
-            else:
-                st.info("Selected masks are empty — nothing to mesh.")
+def main():
+    st.set_page_config(
+        page_title="Aortic Vessel Explorer",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
+    ui = read_ui()
+    dark = ui["theme"] == "Dark"
+    st.html(f"""<style>
+    .stApp {{background:{'#101c23' if dark else '#f8faf9'};}}
+    [data-testid="stHeader"] {{background:transparent;}}
+    [data-testid="stMainBlockContainer"] {{max-width:1600px;padding:4.25rem 1.5rem 1.5rem;}}
+    [data-testid="stSidebar"] {{display:none;}}
+    </style>""")
+    cases = cases_available()
+    action = st.session_state.pop("pending_action", None)
+    data = dict(ui=ui, cases=[dict(id=key, label=key) for key in cases], message=None)
+    if ui["page"] in ("Viewer", "Experiments"):
+        try:
+            data.update(prepare_case(ui, cases, action == "metrics"))
+        except (OSError, ValueError, nib.filebasedimages.ImageFileError) as error:
+            data["message"] = str(error)
+    mount_dashboard(data, KEY, request_action)
+    if action == "upload":
+        upload_dialog()
 
 
 if __name__ == "__main__":
