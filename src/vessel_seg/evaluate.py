@@ -116,9 +116,14 @@ def evaluate(args):
                 "  Predicted / actual vessel volume:",
                 round(np.count_nonzero(pred) / max(np.count_nonzero(truth), 1), 2)
             )
-
-            
-            rows.append({"case_id": case_id, "mode": mode, **scores})
+    
+            rows.append({
+                "case_id": case_id,
+                "mode": mode,
+                **scores,
+                "precision": precision,
+                "volume_ratio": np.count_nonzero(pred) / max(np.count_nonzero(truth), 1),
+            })
             print(f"  {mode}: " + ", ".join(f"{k}={v:.4f}" for k, v in scores.items()), flush=True)
             if i == 1:
                 previews[mode] = pred
