@@ -20,7 +20,7 @@ import nibabel as nib
 import numpy as np
 import streamlit as st
 from PIL import Image
-from scipy.ndimage import binary_erosion
+from scipy.ndimage import binary_erosion, gaussian_filter
 from skimage.measure import marching_cubes
 
 from research_dashboard import mount_dashboard
@@ -115,6 +115,76 @@ def mask_url(mask, color):
     rgba = np.zeros((*mask.shape, 4), dtype=np.uint8)
     rgba[mask] = (*color, 255)
     return image_url(rgba)
+
+
+def heatmap_urls(baseline, predicted, truth):
+    """Create glowing segmentation heatmaps for one CT slice."""
+
+    def glow_overlay(regions):
+        rgba = np.zeros((*truth.shape, 4), dtype=np.uint8)
+
+        for mask, color in regions:
+            if not mask.any():
+                continue
+
+            # Detect region boundaries
+            edge = mask & ~binary_erosion(mask)
+
+            # Add a soft glow around boundaries
+            glow = gaussian_filter(edge.astype(np.float32), sigma=3)
+            glow = np.clip(glow / 0.18, 0, 1)
+
+            # Subtle halo, without hiding other marked regions
+            alpha = (glow * 65).astype(np.uint8)
+            halo = (~mask) & (alpha > rgba[..., 3])
+            rgba[halo, :3] = color
+            rgba[halo, 3] = alpha[halo]
+
+            # Transparent interior
+            rgba[mask, :3] = color
+            rgba[mask, 3] = 85
+
+            # Brighter outline
+            rgba[edge, 3] = 230
+
+        return image_url(rgba)
+
+    # 1. Prediction error map
+    errors = glow_overlay([
+        (predicted & truth, (45, 212, 191)),    # Turquoise
+        (predicted & ~truth, (251, 113, 133)),  # Coral
+        (~predicted & truth, (96, 165, 250)),   # Blue
+    ])
+
+    heatmaps = {"errors": errors}
+
+    # 2. Improvement map
+    if baseline is not None:
+        improved = (baseline != truth) & (predicted == truth)
+        worsened = (baseline == truth) & (predicted != truth)
+
+        heatmaps["improvement"] = glow_overlay([
+            (improved, (45, 212, 191)),
+            (worsened, (251, 113, 133)),
+        ])
+
+    # 3. Smooth error-density heatmap
+    incorrect = (predicted != truth).astype(np.float32)
+    density = gaussian_filter(incorrect, sigma=6)
+
+    intensity = np.clip(density / 0.25, 0, 1)
+
+    rgba = np.zeros((*truth.shape, 4), dtype=np.uint8)
+
+    # Yellow -> orange -> red as errors become denser
+    rgba[..., 0] = 255
+    rgba[..., 1] = (230 - 190 * intensity).astype(np.uint8)
+    rgba[..., 2] = (50 - 40 * intensity).astype(np.uint8)
+    rgba[..., 3] = (intensity * 190).astype(np.uint8)
+
+    heatmaps["density"] = image_url(rgba)
+
+    return heatmaps
 
 
 @st.cache_data(max_entries=8, show_spinner=False)
@@ -264,6 +334,27 @@ def prepare_case(ui, cases, calculate):
     truth_slice = (
         np.rot90(np.take(truth, index, axis=axis)) if truth is not None else None
     )
+
+    # Generate heatmaps for the selected slice
+    heatmaps = {}
+
+    selected = masks[ui["model"]]
+    baseline = masks["baseline"]
+
+    if truth_slice is not None and selected is not None:
+        selected_slice = np.rot90(np.take(selected, index, axis=axis))
+
+        baseline_slice = (
+            np.rot90(np.take(baseline, index, axis=axis))
+            if baseline is not None else None
+        )
+
+        heatmaps = heatmap_urls(
+            baseline_slice,
+            selected_slice,
+            truth_slice,
+        )
+
     reference = (
         mask_url(
             truth_slice & ~binary_erosion(truth_slice, border_value=0), (240, 185, 48)
@@ -327,6 +418,7 @@ def prepare_case(ui, cases, calculate):
         scan=image_url((gray * 255).astype(np.uint8)),
         reference=reference,
         panels=panels,
+        heatmaps=heatmaps,
         mesh=asset,
         meshOptions=available,
         results=results,

@@ -276,6 +276,8 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
     [reset, setReset] = useState(0),
     [zoom, setZoom] = useState(0),
     [slice, setSlice] = useState(data.ui.index ?? 0);
+  const [experimentTab, setExperimentTab] = useState("Results");
+  const [heatmapType, setHeatmapType] = useState("errors");
   const meshCard = useRef(null);
   useEffect(() => {
     setUi(data.ui);
@@ -509,17 +511,173 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
               {data.message}
             </div>
           ) : ui.page === "Experiments" ? (
-            <>
-              <h2 className="experiment-title">Selected case comparison</h2>
-              <Results
-                rows={data.results}
-                canScore={data.canScore}
-                onScore={() => action("metrics")}
-              />
-              <p className="fine-print">
-                Scores here describe the selected scan. Use full-volume
-                evaluation outputs for dataset-wide comparisons.
-              </p>
+          <>
+              {/* Results / Heatmaps tabs */}
+              <div className="view-controls">
+                {["Results", "Heatmaps"].map((tab) => (
+                  <button
+                    key={tab}
+                    className={experimentTab === tab ? "selected" : ""}
+                    onClick={() => setExperimentTab(tab)}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              {experimentTab === "Results" ? (
+                <>
+                  <h2 className="experiment-title">Selected case comparison</h2>
+                  <Results
+                    rows={data.results}
+                    canScore={data.canScore}
+                    onScore={() => action("metrics")}
+                  />
+                  <p className="fine-print">
+                    Scores describe the selected scan.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="experiment-title">Segmentation Heatmaps</h2>
+
+                  {/* Heatmap type */}
+                  <div className="view-controls">
+                    {[
+                      ["errors", "Prediction Errors"],
+                      ["improvement", "Model Improvement"],
+                      ["density", "Error Density"],
+                    ].map(([id, label]) => (
+                      <button
+                        key={id}
+                        className={heatmapType === id ? "selected" : ""}
+                        onClick={() => setHeatmapType(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Model, orientation, and slice selection */}
+                  <div className="view-controls">
+                    <label>
+                      Compare with
+                      <select
+                        value={ui.model}
+                        onChange={(e) => update({ model: e.target.value })}
+                      >
+                        <option value="combined">Combined</option>
+                        <option value="connectivity">Connectivity-aware</option>
+                      </select>
+                    </label>
+
+                    <label>
+                      Orientation
+                      <select
+                        value={ui.plane}
+                        onChange={(e) =>
+                          update({ plane: e.target.value, index: null })
+                        }
+                      >
+                        {["Axial", "Coronal", "Sagittal"].map((plane) => (
+                          <option key={plane}>{plane}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label>
+                      Slice {slice + 1} / {data.sliceCount}
+                      <input
+                        type="range"
+                        min="0"
+                        max={Math.max(0, data.sliceCount - 1)}
+                        value={slice}
+                        onChange={(e) => setSlice(Number(e.target.value))}
+                        onPointerUp={() => sliceTo(slice)}
+                        onKeyUp={() => sliceTo(slice)}
+                        onBlur={() => {
+                          if (slice !== ui.index) sliceTo(slice);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {/* Heatmap displayed over CT scan */}
+                  <section className="scan-card panel">
+                    <h2>Heatmap Visualization</h2>
+                    <div style={{ marginBottom: 16 }}>
+                    <h3>About This Heatmap</h3>
+                    <p className="fine-print">
+                      {heatmapType === "errors"
+                        ? "Highlights correctly detected vessels, false positives, and missed vessels compared to ground truth."
+                        : heatmapType === "improvement"
+                          ? "Shows where the selected model corrects or introduces errors compared to the baseline."
+                          : "Visualizes the concentration of segmentation errors. Warmer colors indicate more errors, not model confidence."}
+                    </p>
+                  </div>
+                  <div className="view-controls" style={{ marginBottom: 16 }}>
+                    {(heatmapType === "errors"
+                      ? [
+                          ["#2DD4BF", "Correct vessel"],
+                          ["#FB7185", "False positive"],
+                          ["#60A5FA", "Missed vessel"],
+                        ]
+                      : heatmapType === "improvement"
+                        ? [
+                            ["#2DD4BF", "Corrected error"],
+                            ["#FB7185", "New error"],
+                          ]
+                        : [
+                            ["#FDE047", "Lower error density"],
+                            ["#FB923C", "Moderate"],
+                            ["#EF4444", "Higher error density"],
+                          ]
+                    ).map(([color, label]) => (
+                      <span
+                        key={label}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+                      >
+                        <span
+                          style={{
+                            background: color,
+                            width: 12,
+                            height: 12,
+                            borderRadius: "50%",
+                            display: "inline-block",
+                          }}
+                        />
+                        <span className="fine-print">{label}</span>
+                      </span>
+                    ))}
+                  </div>
+                    <div className="scan-image" style={{ height: 400 }}>
+                      <img src={data.scan} alt="CT scan" />
+
+                      {data.heatmaps?.[heatmapType] && (
+                        <img
+                          className="overlay"
+                          src={data.heatmaps[heatmapType]}
+                          alt="Segmentation heatmap"
+                        />
+                      )}
+                    </div>
+
+                    {!data.heatmaps?.[heatmapType] && (
+                      <p className="fine-print">
+                        Heatmap unavailable. Python overlay data is required.
+                      </p>
+                    )}
+                  </section>
+
+                  <p className="fine-print">
+                    {heatmapType === "errors"
+                      ? "Green: correct vessel | Red: false positive | Blue: missed vessel"
+                      : heatmapType === "improvement"
+                        ? "Green: corrected errors | Red: new errors"
+                        : "Yellow to red: increasing local segmentation error density"}
+                  </p>
+                </>
+              )}
             </>
           ) : (
             <>
