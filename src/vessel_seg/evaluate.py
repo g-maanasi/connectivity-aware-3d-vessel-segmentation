@@ -81,13 +81,16 @@ def evaluate(args):
         raise ValueError("No scans selected for evaluation")
 
     # Do not mix a short validation check with the final results.
-    output = Path("runs/evaluation") / (args.split + ("_smoke" if args.max_cases else ""))
+    output = args.output_dir or (
+    Path("runs/evaluation") /
+    (args.split + ("_smoke" if args.max_cases else ""))
+)
     output.mkdir(parents=True, exist_ok=True)
 
     models = {}
     spacings = []
     for mode in args.modes:
-        checkpoint_path = Path("runs/hu_corrected/full") / mode / "best.pt"
+        checkpoint_path = args.checkpoint_root / mode / "best.pt"
         model, spacing = load_model(checkpoint_path, mode, device)
         models[mode] = model
         spacings.append(spacing)
@@ -137,11 +140,18 @@ def evaluate(args):
     summary = []
     for mode in args.modes:
         selected = [r for r in rows if r["mode"] == mode]
-        for metric in METRICS:
+        for metric in (*METRICS, "precision", "volume_ratio"):
             mean, low, high, n = bootstrap_ci([r[metric] for r in selected])
             summary.append({"mode": mode, "metric": metric, "mean": mean,
                             "ci_low": low, "ci_high": high, "valid_cases": n})
     write_csv(output / "summary.csv", summary)
+    print("\nEvaluation summary:")
+    for row in summary:
+        print(f"{row['mode']} {row['metric']}: {row['mean']:.4f}")
+
+
+
+
 
     if set(args.modes) == {"baseline", "combined"}:
         by_mode = {mode: {r["case_id"]: r for r in rows if r["mode"] == mode}
@@ -161,6 +171,7 @@ def evaluate(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate AVT 3D vessel segmentation")
+
     parser.add_argument("--split", choices=["val", "test"], default="val")
     parser.add_argument("--modes", nargs="+", choices=["baseline", "connectivity", "combined"],
                         default=["baseline", "connectivity"])
@@ -169,11 +180,32 @@ def main():
     parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
     parser.add_argument("--hu-offset", type=float, default=None,
                         help="Use the same intensity offset as training")
+
+    # Choose which trained model checkpoints to evaluate
+    parser.add_argument(
+        "--checkpoint-root",
+        type=Path,
+        default=Path("runs/hu_corrected/full"),
+        help="Folder containing model checkpoints"
+    )
+
+    # Choose where evaluation results are saved
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Folder to save evaluation results"
+    )
+
     args = parser.parse_args()
+
     if args.max_cases < 0:
         parser.error("--max-cases must be nonnegative")
+
     evaluate(args)
+
 
 if __name__ == "__main__":
     main()
+
 
