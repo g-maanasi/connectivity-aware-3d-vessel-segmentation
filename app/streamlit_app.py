@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+#import libraries
+
 import base64
 import gzip
 import sys
@@ -29,6 +31,26 @@ MODELS = {
     "connectivity": ("Connectivity-aware", "connectivity.nii.gz", (148, 115, 214)),
     "truth": ("Ground truth", "ground_truth.nii.gz", (235, 182, 55)),
 }
+from vessel_seg.model_registry import MODEL_PATHS
+
+#Set repo and demo directory
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEMO_DIR = REPO_ROOT / "app" / "demo_cases"
+
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from vessel_seg.metrics import compute_metrics  # noqa: E402
+
+#Various models available for viewing 
+
+MODELS = (
+    ("Baseline U-Net", "baseline.nii.gz", (251, 146, 60)),
+    ("Connectivity-aware U-Net", "connectivity.nii.gz", (167, 139, 250)),
+    ("Combined U-Net", "combined.nii.gz", (56, 189, 248)),
+)
+TRUTH_FILE = ("Ground truth", "ground_truth.nii.gz", (45, 212, 191))  # teal
+#Three directions to view the scan, Axial is horizontal, Coronal is front to back and Sagittal is left to right
 PLANES = {"Axial": 2, "Coronal": 1, "Sagittal": 0}
 METRICS = ("dice", "cldice", "recall", "hd95_mm")
 DEFAULT_UI = dict(
@@ -36,7 +58,6 @@ DEFAULT_UI = dict(
     theme="Light",
     case="",
     model="combined",
-    themePreference="Auto",
     mesh="combined",
     plane="Axial",
     index=None,
