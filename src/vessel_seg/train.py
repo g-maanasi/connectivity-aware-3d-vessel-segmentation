@@ -17,7 +17,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from .data import discover_cases, load_case
+from .data import discover_cases, load_case_cached as load_case
 from .dataset import VesselPatchDataset
 from .losses import VesselLoss
 from .model import build_model
@@ -91,6 +91,7 @@ def run_cases(
             volume,
             patch_size=96,
             num_patches=args.patches_per_case,
+            sampling=args.sampling if training else "uniform",
         )
 
         # Group patches into batches and shuffle them during training.
@@ -266,6 +267,7 @@ def train(args):
                         "val_dice": val_dice,
                         "patch_size": 96,
                         "spacing_mm": args.spacing_mm,
+                        "sampling": args.sampling,
                     },
                     output_dir / "best.pt",
                 )
@@ -315,6 +317,12 @@ def main():
     )
     parser.add_argument("--max-val-cases", type=int, default=0)
 
+    parser.add_argument(
+        "--sampling",
+        choices=["uniform", "centerline"],
+        default="uniform",
+        help="Training patch sampling; validation always uses uniform sampling.",
+    )
     train(parser.parse_args())
 
 

@@ -8,6 +8,9 @@ from pathlib import Path
 import nrrd
 import numpy as np
 from scipy.ndimage import affine_transform
+import hashlib
+import json
+import tempfile
 
 @dataclass(frozen=True)
 class Case:
@@ -209,6 +212,79 @@ def load_case(
         raise ValueError(f"{case.case_id}: vessel mask is empty after alignment")
     # Return final processed volume
     return Volume(image=image, mask=mask, affine=target)
+
+def load_case_cached(
+    case: Case,
+    *,
+    spacing_mm: float = 1.0,
+    hu_window: tuple[float, float] = (-200.0, 600.0),
+    hu_offset: float | None = None,
+) -> Volume:
+    """Reuse preprocessed scans across epochs and training runs."""
+    cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # Rebuild the cache if inputs, preprocessing settings, or this
+    # preprocessing file change.
+    sources = []
+    for path in (case.scan, case.mask):
+        stat = path.stat()
+        sources.append(
+            (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+        )
+
+    signature = {
+        "case": case.case_id,
+        "sources": sources,
+        "spacing_mm": spacing_mm,
+        "hu_window": hu_window,
+        "hu_offset": hu_offset,
+        "code": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    }
+
+    key = hashlib.sha256(
+        json.dumps(signature, sort_keys=True).encode()
+    ).hexdigest()
+    cache_path = cache_dir / f"{key}.npz"
+
+    if cache_path.is_file():
+        with np.load(cache_path, allow_pickle=False) as saved:
+            return Volume(
+                image=saved["image"],
+                mask=saved["mask"],
+                affine=saved["affine"],
+            )
+
+    print(f"  Preprocessing and caching: {case.case_id}", flush=True)
+
+    volume = load_case(
+        case,
+        spacing_mm=spacing_mm,
+        hu_window=hu_window,
+        hu_offset=hu_offset,
+    )
+
+    # Write a temporary file first to avoid partially written cache files.
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=cache_dir, suffix=".npz", delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            # Uncompressed arrays avoid repeated decompression overhead.
+            np.savez(
+                temporary,
+                image=volume.image,
+                mask=volume.mask,
+                affine=volume.affine,
+            )
+
+        temporary_path.replace(cache_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+    return volume
 
 def main() -> None:
     """List available AVT cases or load and check one case."""

@@ -1,6 +1,7 @@
 # Raw CT scans and masks
 data/raw/
 data/processed/
+data/cache/
 # Virtual environment
 .venv/
 venv/
