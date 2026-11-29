@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-#import libraries
-
 import base64
 import gzip
 import sys
@@ -11,9 +9,12 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 
+# Configure paths before importing project modules.
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src"))
-sys.path.insert(0, str(REPO_ROOT / "app"))
+
+for directory in (REPO_ROOT / "src", REPO_ROOT / "app"):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
 
 import nibabel as nib
 import numpy as np
@@ -25,44 +26,49 @@ from skimage.measure import marching_cubes
 from research_dashboard import mount_dashboard
 
 KEY = "aortic_dashboard"
+
+# Keep this as a dictionary: the dashboard looks up models by their IDs.
 MODELS = {
-    "baseline": ("Baseline", "baseline.nii.gz", (185, 83, 83)),
-    "combined": ("Combined", "combined.nii.gz", (44, 160, 140)),
-    "connectivity": ("Connectivity-aware", "connectivity.nii.gz", (148, 115, 214)),
-    "truth": ("Ground truth", "ground_truth.nii.gz", (235, 182, 55)),
+    "baseline": (
+        "Baseline U-Net",
+        "baseline.nii.gz",
+        (185, 83, 83),
+    ),
+    "combined": (
+        "Combined U-Net",
+        "combined.nii.gz",
+        (44, 160, 140),
+    ),
+    "connectivity": (
+        "Connectivity-aware U-Net",
+        "connectivity.nii.gz",
+        (148, 115, 214),
+    ),
+    "truth": (
+        "Ground truth",
+        "ground_truth.nii.gz",
+        (235, 182, 55),
+    ),
 }
-from vessel_seg.model_registry import MODEL_PATHS
 
-#Set repo and demo directory
+PLANES = {
+    "Axial": 2,
+    "Coronal": 1,
+    "Sagittal": 0,
+}
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-DEMO_DIR = REPO_ROOT / "app" / "demo_cases"
-
-sys.path.insert(0, str(REPO_ROOT / "src"))
-
-from vessel_seg.metrics import compute_metrics  # noqa: E402
-
-#Various models available for viewing 
-
-MODELS = (
-    ("Baseline U-Net", "baseline.nii.gz", (251, 146, 60)),
-    ("Connectivity-aware U-Net", "connectivity.nii.gz", (167, 139, 250)),
-    ("Combined U-Net", "combined.nii.gz", (56, 189, 248)),
-)
-TRUTH_FILE = ("Ground truth", "ground_truth.nii.gz", (45, 212, 191))  # teal
-#Three directions to view the scan, Axial is horizontal, Coronal is front to back and Sagittal is left to right
-PLANES = {"Axial": 2, "Coronal": 1, "Sagittal": 0}
 METRICS = ("dice", "cldice", "recall", "hd95_mm")
+
 DEFAULT_UI = dict(
     page="About",
     theme="Light",
+    themePreference="Auto",
     case="",
     model="combined",
     mesh="combined",
     plane="Axial",
     index=None,
 )
-
 
 @st.cache_data(max_entries=10, show_spinner=False)
 def load_volume(path, modified):
