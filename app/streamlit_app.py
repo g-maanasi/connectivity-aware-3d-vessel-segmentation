@@ -36,6 +36,7 @@ DEFAULT_UI = dict(
     theme="Light",
     case="",
     model="combined",
+    themePreference="Auto",
     mesh="combined",
     plane="Axial",
     index=None,

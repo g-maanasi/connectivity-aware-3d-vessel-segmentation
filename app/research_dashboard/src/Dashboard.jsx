@@ -243,6 +243,29 @@ function Results({ rows = [], canScore, onScore }) {
   );
 }
 
+function useSystemTheme() {
+  const [systemTheme, setSystemTheme] = useState(() =>
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "Dark"
+      : "Light",
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const handleChange = () => {
+      setSystemTheme(media.matches ? "Dark" : "Light");
+    };
+
+    handleChange();
+    media.addEventListener("change", handleChange);
+
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  return systemTheme;
+}
+
 function Dashboard({ data, setStateValue, setTriggerValue }) {
   const [ui, setUi] = useState(data.ui),
     [opacity, setOpacity] = useState(0.5),
@@ -258,6 +281,26 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
     setUi(data.ui);
     setSlice(data.ui.index ?? 0);
   }, [data.ui]);
+  const systemTheme = useSystemTheme();
+  const themePreference = ui.themePreference ?? "Auto";
+  const resolvedTheme =
+    themePreference === "Auto" ? systemTheme : themePreference;
+
+  // Keep Streamlit's outer background synchronized with React.
+  useEffect(() => {
+    if (ui.theme !== resolvedTheme) {
+      const next = { ...ui, theme: resolvedTheme };
+      setUi(next);
+      setStateValue("ui", next);
+    }
+  }, [ui, resolvedTheme, setStateValue]);
+
+  function chooseTheme(preference) {
+    update({
+      themePreference: preference,
+      theme: preference === "Auto" ? systemTheme : preference,
+    });
+  }
   function update(changes) {
     const next = { ...ui, ...changes };
     setUi(next);
@@ -285,7 +328,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
     else setTool(id);
   }
   return (
-    <div className="app-shell" data-theme={ui.theme}>
+    <div className="app-shell" data-theme={resolvedTheme}>
       <header className="topbar">
         <div className="identity">
           <span className="cornell">Cornell Tech</span>
@@ -306,21 +349,37 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
           ))}
         </nav>
         <div className="theme-switch" aria-label="Appearance">
-          {[
-            ["Light", Sun],
-            ["Dark", Moon],
-          ].map(([theme, Icon]) => (
-            <button
-              title={`${theme} mode`}
-              aria-label={`${theme} mode`}
-              aria-pressed={ui.theme === theme}
-              key={theme}
-              className={ui.theme === theme ? "selected" : ""}
-              onClick={() => update({ theme })}
-            >
-              <Icon size={17} />
-            </button>
-          ))}
+          <button
+            type="button"
+            title="Follow computer appearance"
+            aria-pressed={themePreference === "Auto"}
+            className={themePreference === "Auto" ? "selected" : ""}
+            onClick={() => chooseTheme("Auto")}
+          >
+            Auto
+          </button>
+
+          <button
+            type="button"
+            title="Light mode"
+            aria-label="Light mode"
+            aria-pressed={themePreference === "Light"}
+            className={themePreference === "Light" ? "selected" : ""}
+            onClick={() => chooseTheme("Light")}
+          >
+            <Sun size={17} />
+          </button>
+
+          <button
+            type="button"
+            title="Dark mode"
+            aria-label="Dark mode"
+            aria-pressed={themePreference === "Dark"}
+            className={themePreference === "Dark" ? "selected" : ""}
+            onClick={() => chooseTheme("Dark")}
+          >
+            <Moon size={17} />
+          </button>
         </div>
       </header>
       {ui.page === "About" ? (
@@ -469,7 +528,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   <section className="mesh-card panel" ref={meshCard}>
                     <Scene
                       asset={data.mesh}
-                      theme={ui.theme}
+                      theme={resolvedTheme}
                       mode={mode}
                       show={show}
                       tool={tool}
