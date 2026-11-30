@@ -1,0 +1,9 @@
+mode,metric,mean,ci_low,ci_high,valid_cases
+combined,dice,0.836524892999172,nan,nan,1
+combined,cldice,0.8472307371854606,nan,nan,1
+combined,recall,0.8994238280637739,nan,nan,1
+combined,hd95_mm,156.4896162689397,nan,nan,1
+combined,precision,0.7818483053295329,nan,nan,1
+combined,volume_ratio,1.1503815023103303,nan,nan,1
+combined,components,294.0,nan,nan,1
+combined,largest_fraction,0.8312441753366724,nan,nan,1

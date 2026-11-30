@@ -547,6 +547,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                       ["errors", "Prediction Errors"],
                       ["improvement", "Model Improvement"],
                       ["density", "Error Density"],
+                      ["lcc", "LCC Analysis"],
                     ].map(([id, label]) => (
                       <button
                         key={id}
@@ -612,6 +613,8 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                         ? "Highlights correctly detected vessels, false positives, and missed vessels compared to ground truth."
                         : heatmapType === "improvement"
                           ? "Shows where the selected model corrects or introduces errors compared to the baseline."
+                          : heatmapType === "lcc"
+                          ? "Shows which predictions remain after 3D Largest Connected Component filtering, and which correct or incorrect vessel predictions were removed."
                           : "Visualizes the concentration of segmentation errors. Warmer colors indicate more errors, not model confidence."}
                     </p>
                   </div>
@@ -626,6 +629,13 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                         ? [
                             ["#2DD4BF", "Corrected error"],
                             ["#FB7185", "New error"],
+                          ]
+                        
+                      : heatmapType === "lcc"
+                        ? [
+                            ["#2DD4BF", "Retained prediction"],
+                            ["#FB7185", "Correct vessel removed"],
+                            ["#FBBF24", "False positive removed"],
                           ]
                         : [
                             ["#FDE047", "Lower error density"],
@@ -670,11 +680,15 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   </section>
 
                   <p className="fine-print">
-                    {heatmapType === "errors"
-                      ? "Green: correct vessel | Red: false positive | Blue: missed vessel"
-                      : heatmapType === "improvement"
-                        ? "Green: corrected errors | Red: new errors"
+                    
+                  {heatmapType === "errors"
+                    ? "Turquoise: correct vessel | Coral: false positive | Blue: missed vessel"
+                    : heatmapType === "improvement"
+                      ? "Turquoise: corrected error | Coral: new error"
+                      : heatmapType === "lcc"
+                        ? "LCC removes disconnected regions but cannot reconnect broken vessel branches. Retained predictions may still contain errors."
                         : "Yellow to red: increasing local segmentation error density"}
+
                   </p>
                 </>
               )}

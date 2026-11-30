@@ -20,7 +20,7 @@ import nibabel as nib
 import numpy as np
 import streamlit as st
 from PIL import Image
-from scipy.ndimage import binary_erosion, gaussian_filter
+from scipy.ndimage import binary_erosion, gaussian_filter, label
 from skimage.measure import marching_cubes
 
 from research_dashboard import mount_dashboard
@@ -117,7 +117,25 @@ def mask_url(mask, color):
     return image_url(rgba)
 
 
-def heatmap_urls(baseline, predicted, truth):
+@st.cache_data(max_entries=4, show_spinner=False)
+def largest_component_mask(path, modified):
+    """Keep the largest connected region of a 3D vessel mask."""
+    mask, _ = load_volume(path, modified)
+    mask = mask > 0.5
+
+    labels, count = label(
+        mask, structure=np.ones((3, 3, 3), dtype=bool)
+    )
+
+    if count == 0:
+        return np.zeros_like(mask, dtype=bool)
+
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
+
+    return labels == np.argmax(sizes)
+
+def heatmap_urls(baseline, predicted, truth, lcc=None):
     """Create glowing segmentation heatmaps for one CT slice."""
 
     def glow_overlay(regions):
@@ -183,6 +201,15 @@ def heatmap_urls(baseline, predicted, truth):
     rgba[..., 3] = (intensity * 190).astype(np.uint8)
 
     heatmaps["density"] = image_url(rgba)
+    # LCC visualization
+    if lcc is not None:
+        removed = predicted & ~lcc
+
+        heatmaps["lcc"] = glow_overlay([
+            (lcc, (45, 212, 191)),                 # Retained
+            (removed & truth, (251, 113, 133)),    # Correct removed
+            (removed & ~truth, (251, 191, 36)),    # False positive removed
+        ])
 
     return heatmaps
 
@@ -343,6 +370,19 @@ def prepare_case(ui, cases, calculate):
 
     if truth_slice is not None and selected is not None:
         selected_slice = np.rot90(np.take(selected, index, axis=axis))
+        lcc_slice = None
+
+        if ui["page"] == "Experiments":
+            model_path = folder / MODELS[ui["model"]][1]
+
+            lcc_volume = largest_component_mask(
+                str(model_path),
+                model_path.stat().st_mtime_ns,
+            )
+
+            lcc_slice = np.rot90(
+                np.take(lcc_volume, index, axis=axis)
+            )
 
         baseline_slice = (
             np.rot90(np.take(baseline, index, axis=axis))
@@ -353,6 +393,7 @@ def prepare_case(ui, cases, calculate):
             baseline_slice,
             selected_slice,
             truth_slice,
+            lcc_slice
         )
 
     reference = (
