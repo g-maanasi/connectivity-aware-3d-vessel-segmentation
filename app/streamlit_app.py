@@ -100,7 +100,7 @@ DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-se
 def ensure_demo_cases(url):
     """Download once and reuse the extracted cases across app reruns."""
     demo_root = REPO_ROOT / "runs" / "demo"
-    destination = demo_root / "published_v1"
+    destination = demo_root / "published_v3"
 
     if destination.is_dir():
         if any(destination.rglob("scan.nii.gz")):
@@ -151,14 +151,25 @@ def ensure_demo_cases(url):
 
 def cases_available():
     cases = {}
-    for root in (REPO_ROOT / "app/demo_cases/merged_cases",):
-        if root.is_dir():
-            for scan in sorted(root.rglob("scan.nii.gz")):
-                key = f"{root.relative_to(REPO_ROOT)}/{scan.parent.relative_to(root)}"
-                cases[key] = scan.parent
+
+    roots = [
+        REPO_ROOT / "app" / "demo_cases" / "merged_cases",
+        ensure_demo_cases(DEMO_ARCHIVE_URL),
+    ]
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+
+        for scan in sorted(root.rglob("scan.nii.gz")):
+            relative = scan.parent.relative_to(root).as_posix()
+            key = f"{root.name}/{relative}"
+            cases[key] = scan.parent
+
     uploaded = st.session_state.get("uploaded_case")
     if uploaded:
         cases["Uploaded case"] = Path(uploaded)
+
     return cases
 
 
