@@ -365,9 +365,25 @@ def prepare_case(ui, cases, calculate):
     # Generate heatmaps for the selected slice
     heatmaps = {}
     lcc_stats = None
+    mask_views = {}
 
     selected = masks[ui["model"]]
     baseline = masks["baseline"]
+
+    # Create segmentation mask views
+    if selected is not None:
+        selected_slice = np.rot90(
+            np.take(selected, index, axis=axis)
+        )
+        mask_views["raw"] = mask_url(
+            selected_slice, (45, 212, 191)
+        )
+
+    if truth_slice is not None:
+        mask_views["truth"] = mask_url(
+            truth_slice, (251, 191, 36)
+        )
+
 
     if truth_slice is not None and selected is not None:
         selected_slice = np.rot90(np.take(selected, index, axis=axis))
@@ -400,6 +416,9 @@ def prepare_case(ui, cases, calculate):
         lcc_slice = np.rot90(
                 np.take(lcc_volume, index, axis=axis)
             )
+        mask_views["lcc"] = mask_url(
+            lcc_slice, (96, 165, 250)
+)
 
         baseline_slice = (
             np.rot90(np.take(baseline, index, axis=axis))
@@ -478,6 +497,7 @@ def prepare_case(ui, cases, calculate):
         panels=panels,
         heatmaps=heatmaps,
         lccStats=lcc_stats,
+        maskViews=mask_views,
         mesh=asset,
         meshOptions=available,
         results=results,

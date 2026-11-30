@@ -278,6 +278,8 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
     [slice, setSlice] = useState(data.ui.index ?? 0);
   const [experimentTab, setExperimentTab] = useState("Results");
   const [heatmapType, setHeatmapType] = useState("errors");
+  const [maskType, setMaskType] = useState("raw");
+  const [showCt, setShowCt] = useState(true);
   const meshCard = useRef(null);
   useEffect(() => {
     setUi(data.ui);
@@ -511,19 +513,64 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
               {data.message}
             </div>
           ) : ui.page === "Experiments" ? (
-          <>
+            <>
               {/* Results / Heatmaps tabs */}
-              <div className="view-controls">
-                {["Results", "Heatmaps"].map((tab) => (
+
+          {/* Visualization categories */}
+          <div className="analysis-tab-groups">
+            <div className="analysis-group">
+              <p className="analysis-group-label">
+                Segmentation Quality
+              </p>
+
+              <div className="analysis-tab-list">
+                {[
+                  ["errors", "Prediction Errors", "Correct, extra & missed"],
+                  ["improvement", "Model Improvement", "Compare with baseline"],
+                  ["density", "Error Density", "Find error clusters"],
+                ].map(([id, title, description]) => (
                   <button
-                    key={tab}
-                    className={experimentTab === tab ? "selected" : ""}
-                    onClick={() => setExperimentTab(tab)}
+                    key={id}
+                    type="button"
+                    className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                    aria-pressed={heatmapType === id}
+                    onClick={() => setHeatmapType(id)}
                   >
-                    {tab}
+                    <span className="analysis-tab-title">{title}</span>
+                    <span className="analysis-tab-description">
+                      {description}
+                    </span>
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="analysis-group">
+              <p className="analysis-group-label">
+                Vessel Structure
+              </p>
+
+              <div className="analysis-tab-list">
+                {[
+                  ["lcc", "LCC Analysis", "See what filtering removes"],
+                  ["mask", "Vessel Masks", "Compare segmentation masks"],
+                ].map(([id, title, description]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                    aria-pressed={heatmapType === id}
+                    onClick={() => setHeatmapType(id)}
+                  >
+                    <span className="analysis-tab-title">{title}</span>
+                    <span className="analysis-tab-description">
+                      {description}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
               {experimentTab === "Results" ? (
                 <>
@@ -548,6 +595,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                       ["improvement", "Model Improvement"],
                       ["density", "Error Density"],
                       ["lcc", "LCC Analysis"],
+                      ["mask", "Vessel Masks"],
                     ].map(([id, label]) => (
                       <button
                         key={id}
@@ -558,6 +606,35 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                       </button>
                     ))}
                   </div>
+
+                  {/* Vessel mask controls */}
+                  {heatmapType === "mask" && (
+                    <div className="view-controls">
+                      {[
+                        ["raw", "Raw Prediction"],
+                        ["lcc", "After LCC"],
+                        ["truth", "Ground Truth"],
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          className={maskType === id ? "selected" : ""}
+                          disabled={!data.maskViews?.[id]}
+                          onClick={() => setMaskType(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={showCt}
+                          onChange={(e) => setShowCt(e.target.checked)}
+                        />
+                        Show CT background
+                      </label>
+                    </div>
+                  )}
 
                   {/* Model, orientation, and slice selection */}
                   <div className="view-controls">
@@ -607,76 +684,112 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   <section className="scan-card panel">
                     <h2>Heatmap Visualization</h2>
                     <div style={{ marginBottom: 16 }}>
-                    <h3>About This Heatmap</h3>
-                    <p className="fine-print">
-                      {heatmapType === "errors"
-                        ? "Highlights correctly detected vessels, false positives, and missed vessels compared to ground truth."
-                        : heatmapType === "improvement"
-                          ? "Shows where the selected model corrects or introduces errors compared to the baseline."
-                          : heatmapType === "lcc"
-                          ? "Shows which predictions remain after 3D Largest Connected Component filtering, and which correct or incorrect vessel predictions were removed."
-                          : "Visualizes the concentration of segmentation errors. Warmer colors indicate more errors, not model confidence."}
-                    </p>
-                  </div>
-                  <div className="view-controls" style={{ marginBottom: 16 }}>
-                    {(heatmapType === "errors"
-                      ? [
-                          ["#2DD4BF", "Correct vessel"],
-                          ["#FB7185", "False positive"],
-                          ["#60A5FA", "Missed vessel"],
-                        ]
-                      : heatmapType === "improvement"
-                        ? [
-                            ["#2DD4BF", "Corrected error"],
-                            ["#FB7185", "New error"],
-                          ]
-                        
-                      : heatmapType === "lcc"
-                        ? [
-                            ["#2DD4BF", "Retained prediction"],
-                            ["#FB7185", "Correct vessel removed"],
-                            ["#FBBF24", "False positive removed"],
-                          ]
-                        : [
-                            ["#FDE047", "Lower error density"],
-                            ["#FB923C", "Moderate"],
-                            ["#EF4444", "Higher error density"],
-                          ]
-                    ).map(([color, label]) => (
-                      <span
-                        key={label}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
-                      >
-                        <span
-                          style={{
-                            background: color,
-                            width: 12,
-                            height: 12,
-                            borderRadius: "50%",
-                            display: "inline-block",
-                          }}
-                        />
-                        <span className="fine-print">{label}</span>
-                      </span>
-                    ))}
-                  </div>
-                    <div className="scan-image" style={{ height: 400 }}>
-                      <img src={data.scan} alt="CT scan" />
-
-                      {data.heatmaps?.[heatmapType] && (
-                        <img
-                          className="overlay"
-                          src={data.heatmaps[heatmapType]}
-                          alt="Segmentation heatmap"
-                        />
-                      )}
+                      <h3>About This Heatmap</h3>
+                      <p className="fine-print">
+                        {heatmapType === "errors"
+                          ? "Highlights correctly detected vessels, false positives, and missed vessels compared to ground truth."
+                          : heatmapType === "improvement"
+                            ? "Shows where the selected model corrects or introduces errors compared to the baseline."
+                            : heatmapType === "mask"
+                              ? "Compare the original vessel prediction, the mask after LCC filtering, and the ground-truth annotation."
+                              : heatmapType === "lcc"
+                                ? "Shows which predictions remain after 3D Largest Connected Component filtering, and which correct or incorrect vessel predictions were removed."
+                                : "Visualizes the concentration of segmentation errors. Warmer colors indicate more errors, not model confidence."}
+                      </p>
                     </div>
+                    <div className="view-controls" style={{ marginBottom: 16 }}>
+                      {(heatmapType === "errors"
+                        ? [
+                            ["#2DD4BF", "Correct vessel"],
+                            ["#FB7185", "False positive"],
+                            ["#60A5FA", "Missed vessel"],
+                          ]
+                        : heatmapType === "improvement"
+                          ? [
+                              ["#2DD4BF", "Corrected error"],
+                              ["#FB7185", "New error"],
+                            ]
+                          : heatmapType === "mask"
+                            ? [
+                                ["#2DD4BF", "Raw prediction"],
+                                ["#60A5FA", "After LCC"],
+                                ["#FBBF24", "Ground truth"],
+                              ]
+                            : heatmapType === "lcc"
+                              ? [
+                                  ["#2DD4BF", "Retained prediction"],
+                                  ["#FB7185", "Correct vessel removed"],
+                                  ["#FBBF24", "False positive removed"],
+                                ]
+                              : [
+                                  ["#FDE047", "Lower error density"],
+                                  ["#FB923C", "Moderate"],
+                                  ["#EF4444", "Higher error density"],
+                                ]
+                      ).map(([color, label]) => (
+                        <span
+                          key={label}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <span
+                            style={{
+                              background: color,
+                              width: 12,
+                              height: 12,
+                              borderRadius: "50%",
+                              display: "inline-block",
+                            }}
+                          />
+                          <span className="fine-print">{label}</span>
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="scan-image" style={{ height: 400 }}>
+                      <img
+                        src={data.scan}
+                        alt="CT scan"
+                        style={{
+                          opacity: heatmapType === "mask" && !showCt ? 0 : 1,
+                        }}
+                      />
+
+                      {heatmapType === "mask"
+                        ? data.maskViews?.[maskType] && (
+                            <img
+                              className="overlay"
+                              src={data.maskViews[maskType]}
+                              alt={`${maskType} vessel segmentation mask`}
+                              style={{ opacity: showCt ? 0.75 : 1 }}
+                            />
+                          )
+                        : data.heatmaps?.[heatmapType] && (
+                            <img
+                              className="overlay"
+                              src={data.heatmaps[heatmapType]}
+                              alt="Segmentation heatmap"
+                            />
+                          )}
+                    </div>
+
+                    {!(heatmapType === "mask"
+                      ? data.maskViews?.[maskType]
+                      : data.heatmaps?.[heatmapType]) && (
+                      <p className="fine-print">
+                        Selected visualization unavailable for this case.
+                      </p>
+                    )}
                     {/* LCC statistics */}
                     {heatmapType === "lcc" && data.lccStats && (
                       <div
                         style={{
                           display: "grid",
-                          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                          gridTemplateColumns:
+                            "repeat(auto-fit, minmax(180px, 1fr))",
                           gap: 12,
                           marginTop: 16,
                         }}
@@ -718,7 +831,6 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                       </div>
                     )}
 
-
                     {!data.heatmaps?.[heatmapType] && (
                       <p className="fine-print">
                         Heatmap unavailable. Python overlay data is required.
@@ -727,15 +839,15 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   </section>
 
                   <p className="fine-print">
-                    
-                  {heatmapType === "errors"
-                    ? "Turquoise: correct vessel | Coral: false positive | Blue: missed vessel"
-                    : heatmapType === "improvement"
-                      ? "Turquoise: corrected error | Coral: new error"
-                      : heatmapType === "lcc"
-                        ? "LCC removes disconnected regions but cannot reconnect broken vessel branches. Retained predictions may still contain errors."
-                        : "Yellow to red: increasing local segmentation error density"}
-
+                    {heatmapType === "errors"
+                      ? "Turquoise: correct vessel | Coral: false positive | Blue: missed vessel"
+                      : heatmapType === "improvement"
+                        ? "Turquoise: corrected error | Coral: new error"
+                        : heatmapType === "mask"
+                          ? "Raw shows the full prediction. LCC keeps only the largest connected region. Ground truth shows the annotated vessels."
+                          : heatmapType === "lcc"
+                            ? "LCC removes disconnected regions but cannot reconnect broken vessel branches. Retained predictions may still contain errors."
+                            : "Yellow to red: increasing local segmentation error density"}
                   </p>
                 </>
               )}

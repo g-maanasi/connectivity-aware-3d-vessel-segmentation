@@ -142,7 +142,6 @@ def evaluate(args):
             # Analyze vessel connectivity
             lcc_pred, component_count, largest_fraction = largest_component(pred)
 
-
             # Check what LCC removes
             removed = pred & ~lcc_pred
 
