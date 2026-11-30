@@ -601,6 +601,7 @@ tbody tr:last-child td {
   .theme-switch {
     margin-left: 0;
   }
+}
 
 /* Main Results / Heatmaps navigation */
 .experiment-switch {
@@ -675,6 +676,4 @@ tbody tr:last-child td {
     flex-direction: column;
     gap: 16px;
   }
-}
-
 }

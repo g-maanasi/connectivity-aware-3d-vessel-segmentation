@@ -8,6 +8,9 @@ import sys
 import tempfile
 from io import BytesIO
 from pathlib import Path
+import shutil
+import urllib.request
+import zipfile
 
 # Configure paths before importing project modules.
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +94,60 @@ def load_mask(path, scan_shape, scan_affine):
         return None, "Mask and scan have different voxel grids"
     return mask > 0.5, None
 
+DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-segmentation/releases/download/demo-data-v1/demo_cases_v1.zip"
+
+@st.cache_resource(show_spinner="Downloading demo scans…")
+def ensure_demo_cases(url):
+    """Download once and reuse the extracted cases across app reruns."""
+    demo_root = REPO_ROOT / "runs" / "demo"
+    destination = demo_root / "published_v1"
+
+    if destination.is_dir():
+        if any(destination.rglob("scan.nii.gz")):
+            return destination
+        raise RuntimeError(
+            f"Incomplete demo folder: {destination}"
+        )
+
+    demo_root.mkdir(parents=True, exist_ok=True)
+
+    # Download and extract outside the final folder. Failed downloads
+    # won't leave partially available cases.
+    with tempfile.TemporaryDirectory(
+        prefix="demo_download_",
+        dir=demo_root,
+    ) as temporary:
+        temporary = Path(temporary)
+        archive_path = temporary / "cases.zip"
+        extracted = temporary / "extracted"
+        extracted.mkdir()
+
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "AorticVesselExplorer"},
+        )
+
+        with urllib.request.urlopen(request, timeout=120) as response:
+            with archive_path.open("wb") as output:
+                shutil.copyfileobj(response, output)
+
+        with zipfile.ZipFile(archive_path) as archive:
+            # Validate paths before extracting the archive.
+            root = extracted.resolve()
+
+            for member in archive.infolist():
+                target = (extracted / member.filename).resolve()
+                if not target.is_relative_to(root):
+                    raise ValueError("Invalid path in demo archive")
+
+            archive.extractall(extracted)
+
+        if not any(extracted.rglob("scan.nii.gz")):
+            raise ValueError("Demo archive contains no scan.nii.gz files")
+
+        extracted.rename(destination)
+
+    return destination
 
 def cases_available():
     cases = {}
@@ -506,6 +563,17 @@ def prepare_case(ui, cases, calculate):
         message=None,
     )
 
+def case_label(key):
+    parts = key.replace("\\", "/").split("/")
+    cohort = next(
+        (
+            part
+            for part in parts
+            if part.lower() in {"dongyang", "kits", "rider"}
+        ),
+        None,
+    )
+    return f"{cohort} · {parts[-1]}" if cohort else parts[-1]
 
 def main():
     st.set_page_config(
@@ -521,9 +589,22 @@ def main():
     [data-testid="stMainBlockContainer"] {{max-width:1600px;padding:4.25rem 1.5rem 1.5rem;}}
     [data-testid="stSidebar"] {{display:none;}}
     </style>""")
+    try:
+        ensure_demo_cases(DEMO_ARCHIVE_URL)
+    except Exception as error:
+        st.error(f"Could not download demo cases: {error}")
+        st.stop()
+
     cases = cases_available()
     action = st.session_state.pop("pending_action", None)
-    data = dict(ui=ui, cases=[dict(id=key, label=key) for key in cases], message=None)
+    data = dict(
+        ui=ui,
+        cases=[
+            dict(id=key, label=case_label(key))
+            for key in cases
+        ],
+        message=None,
+    )
     if ui["page"] in ("Viewer", "Experiments"):
         try:
             data.update(prepare_case(ui, cases, action == "metrics"))
