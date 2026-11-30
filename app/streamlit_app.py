@@ -389,9 +389,7 @@ def prepare_case(ui, cases, calculate):
         selected_slice = np.rot90(np.take(selected, index, axis=axis))
         lcc_slice = None
 
-        if ui["page"] == "Experiments":
-            model_path = folder / MODELS[ui["model"]][1]
-
+        model_path = folder / MODELS[ui["model"]][1]
             
         lcc_volume, component_count = largest_component_mask(
             str(model_path),

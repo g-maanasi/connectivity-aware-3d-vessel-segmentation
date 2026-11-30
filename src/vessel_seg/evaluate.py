@@ -41,18 +41,23 @@ def load_model(path, mode, device):
 
 
 def predict(model, image, device):
-    """Stitch 96³ predictions into a full-volume binary vessel mask."""
-    scan = torch.from_numpy(np.ascontiguousarray(image[None, None], dtype=np.float32))
+    """Predict with 50% overlap and Gaussian window blending."""
+    scan = torch.from_numpy(
+        np.ascontiguousarray(image[None, None], dtype=np.float32)
+    )
+
     with torch.inference_mode():
         logits = sliding_window_inference(
-            scan,
-            (96, 96, 96),
-            1,
-            model,
-            overlap=0.25,
+            inputs=scan,
+            roi_size=(96, 96, 96),
+            sw_batch_size=1,
+            predictor=model,
+            overlap=0.5,
+            mode="gaussian",
             sw_device=device,
             device=torch.device("cpu"),
         )
+
         return logits.argmax(dim=1)[0].numpy().astype(bool)
 
 

@@ -516,61 +516,79 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
             <>
               {/* Results / Heatmaps tabs */}
 
-          {/* Visualization categories */}
-          <div className="analysis-tab-groups">
-            <div className="analysis-group">
-              <p className="analysis-group-label">
-                Segmentation Quality
-              </p>
-
-              <div className="analysis-tab-list">
-                {[
-                  ["errors", "Prediction Errors", "Correct, extra & missed"],
-                  ["improvement", "Model Improvement", "Compare with baseline"],
-                  ["density", "Error Density", "Find error clusters"],
-                ].map(([id, title, description]) => (
+              <div className="view-controls">
+                {["Results", "Heatmaps"].map((tab) => (
                   <button
-                    key={id}
-                    type="button"
-                    className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
-                    aria-pressed={heatmapType === id}
-                    onClick={() => setHeatmapType(id)}
+                    key={tab}
+                    className={experimentTab === tab ? "selected" : ""}
+                    onClick={() => setExperimentTab(tab)}
                   >
-                    <span className="analysis-tab-title">{title}</span>
-                    <span className="analysis-tab-description">
-                      {description}
-                    </span>
+                    {tab}
                   </button>
                 ))}
               </div>
-            </div>
+              {/* Visualization categories */}
+              <div className="analysis-tab-groups">
+                <div className="analysis-group">
+                  <p className="analysis-group-label">Segmentation Quality</p>
 
-            <div className="analysis-group">
-              <p className="analysis-group-label">
-                Vessel Structure
-              </p>
+                  <div className="analysis-tab-list">
+                    {[
+                      [
+                        "errors",
+                        "Prediction Errors",
+                        "Correct, extra & missed",
+                      ],
+                      [
+                        "improvement",
+                        "Model Improvement",
+                        "Compare with baseline",
+                      ],
+                      ["density", "Error Density", "Find error clusters"],
+                    ].map(([id, title, description]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                        aria-pressed={heatmapType === id}
+                        onClick={() => {
+                          setHeatmapType(id);
+                          setExperimentTab("Heatmaps");
+                        }}
+                      >
+                        <span className="analysis-tab-title">{title}</span>
+                        <span className="analysis-tab-description">
+                          {description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div className="analysis-tab-list">
-                {[
-                  ["lcc", "LCC Analysis", "See what filtering removes"],
-                  ["mask", "Vessel Masks", "Compare segmentation masks"],
-                ].map(([id, title, description]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
-                    aria-pressed={heatmapType === id}
-                    onClick={() => setHeatmapType(id)}
-                  >
-                    <span className="analysis-tab-title">{title}</span>
-                    <span className="analysis-tab-description">
-                      {description}
-                    </span>
-                  </button>
-                ))}
+                <div className="analysis-group">
+                  <p className="analysis-group-label">Vessel Structure</p>
+
+                  <div className="analysis-tab-list">
+                    {[
+                      ["lcc", "LCC Analysis", "See what filtering removes"],
+                      ["mask", "Vessel Masks", "Compare segmentation masks"],
+                    ].map(([id, title, description]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                        aria-pressed={heatmapType === id}
+                        onClick={() => setHeatmapType(id)}
+                      >
+                        <span className="analysis-tab-title">{title}</span>
+                        <span className="analysis-tab-description">
+                          {description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
               {experimentTab === "Results" ? (
                 <>
