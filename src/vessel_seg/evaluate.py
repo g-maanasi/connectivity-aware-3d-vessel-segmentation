@@ -401,13 +401,6 @@ def main():
         default=None,
         help="Folder to save evaluation results",
     )
-    parser.add_argument(
-        "--export-dir",
-        type=Path,
-        default=None,
-        help="Directory for frontend NIfTI case exports.",
-    )
-
 
     parser.add_argument(
         "--export-dir",
@@ -415,8 +408,6 @@ def main():
         default=None,
         help="Folder to save NIfTI scans and prediction masks for the dashboard",
     )
-
-
 
     args = parser.parse_args()
 

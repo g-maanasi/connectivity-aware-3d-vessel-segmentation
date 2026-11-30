@@ -94,7 +94,7 @@ def load_mask(path, scan_shape, scan_affine):
         return None, "Mask and scan have different voxel grids"
     return mask > 0.5, None
 
-DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-segmentation/releases/download/demo-data-v1/demo_cases_v1.zip"
+DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-segmentation/releases/download/demo-data/demo_cases_v2.zip"
 
 @st.cache_resource(show_spinner="Downloading demo scans…")
 def ensure_demo_cases(url):
