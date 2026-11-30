@@ -9,6 +9,7 @@ import json
 import nibabel as nib
 from pathlib import Path
 from scipy.ndimage import label
+import nibabel as nib
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -134,6 +135,23 @@ def evaluate(args):
             cases[case_id], spacing_mm=spacings[0], hu_offset=args.hu_offset
         )
         truth = volume.mask.astype(bool)
+        export_folder = None
+
+        if args.export_dir is not None:
+            export_folder = args.export_dir / args.split / case_id
+
+            save_nifti(
+                export_folder / "scan.nii.gz",
+                volume.image,
+                volume.affine,
+            )
+
+            save_nifti(
+                export_folder / "ground_truth.nii.gz",
+                truth,
+                volume.affine,
+                mask=True,
+            )
 
 
         # Save CT scan and ground truth for the dashboard
@@ -174,6 +192,23 @@ def evaluate(args):
 
             # Analyze vessel connectivity
             lcc_pred, component_count, largest_fraction = largest_component(pred)
+
+            if export_folder is not None:
+                # Standard filename: the frontend loads this raw prediction.
+                save_nifti(
+                    export_folder / f"{mode}.nii.gz",
+                    pred,
+                    volume.affine,
+                    mask=True,
+                )
+
+                # Separate export for inspection; preserve the raw prediction.
+                save_nifti(
+                    export_folder / f"{mode}_lcc.nii.gz",
+                    lcc_pred,
+                    volume.affine,
+                    mask=True,
+                )
 
             # Check what LCC removes
             removed = pred & ~lcc_pred
@@ -312,6 +347,18 @@ def evaluate(args):
     print(f"Saved CSV metrics and comparison.png to {output}")
     print("HD95 is undefined (NaN) when only one mask is empty; check valid_cases.")
 
+def save_nifti(path, array, affine, *, mask=False):
+    """Save an image or mask using the evaluation volume's voxel grid."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    dtype = np.uint8 if mask else np.float32
+    image = nib.Nifti1Image(
+        np.asarray(array, dtype=dtype),
+        affine,
+    )
+    image.header.set_xyzt_units("mm")
+    nib.save(image, str(path))
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate AVT 3D vessel segmentation")
@@ -353,6 +400,12 @@ def main():
         type=Path,
         default=None,
         help="Folder to save evaluation results",
+    )
+    parser.add_argument(
+        "--export-dir",
+        type=Path,
+        default=None,
+        help="Directory for frontend NIfTI case exports.",
     )
 
 
