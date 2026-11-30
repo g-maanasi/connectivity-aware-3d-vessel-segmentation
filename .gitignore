@@ -11,3 +11,8 @@ __pycache__/
 # Generated visualization files
 *.png
 app/research_dashboard/node_modules/
+.DS_Store
+/demo_cases_v1.zip
+/app/demo_cases/combined_30epochs_gaussian/
+/runs/demo/published_v1/
+/runs/demo/demo_download_*/
