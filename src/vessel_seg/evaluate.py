@@ -6,6 +6,7 @@
 import argparse
 import csv
 import json
+import nibabel as nib
 from pathlib import Path
 from scipy.ndimage import label
 
@@ -134,6 +135,23 @@ def evaluate(args):
         )
         truth = volume.mask.astype(bool)
 
+
+        # Save CT scan and ground truth for the dashboard
+        if args.export_dir is not None:
+            case_folder = args.export_dir / case_id
+            case_folder.mkdir(parents=True, exist_ok=True)
+
+            nib.save(
+                nib.Nifti1Image(volume.image.astype(np.float32), volume.affine),
+                case_folder / "scan.nii.gz",
+            )
+
+            nib.save(
+                nib.Nifti1Image(truth.astype(np.uint8), volume.affine),
+                case_folder / "ground_truth.nii.gz",
+            )
+
+        
         _, gt_components, gt_fraction = largest_component(truth)
 
         print(f"Ground truth components: {gt_components}")
@@ -143,6 +161,16 @@ def evaluate(args):
 
         for mode, model in models.items():
             pred = predict(model, volume.image, device)
+
+        # Save the prediction mask
+        if args.export_dir is not None:
+            nib.save(
+                nib.Nifti1Image(pred.astype(np.uint8), volume.affine),
+                case_folder / f"{mode}.nii.gz",
+            )
+
+
+            
 
             # Analyze vessel connectivity
             lcc_pred, component_count, largest_fraction = largest_component(pred)
@@ -326,6 +354,16 @@ def main():
         default=None,
         help="Folder to save evaluation results",
     )
+
+
+    parser.add_argument(
+        "--export-dir",
+        type=Path,
+        default=None,
+        help="Folder to save NIfTI scans and prediction masks for the dashboard",
+    )
+
+
 
     args = parser.parse_args()
 

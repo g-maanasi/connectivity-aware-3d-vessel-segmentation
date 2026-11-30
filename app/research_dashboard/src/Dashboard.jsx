@@ -527,63 +527,49 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   </button>
                 ))}
               </div>
-              {/* Visualization categories */}
-              <div className="analysis-tab-groups">
-                <div className="analysis-group">
-                  <p className="analysis-group-label">Segmentation Quality</p>
 
-                  <div className="analysis-tab-list">
+              {/* Visualization navigation */}
+              <div className="visualization-nav">
+                <div className="visualization-group">
+                  <span className="visualization-label">
+                    Segmentation Quality
+                  </span>
+
+                  <div className="visualization-buttons">
                     {[
-                      [
-                        "errors",
-                        "Prediction Errors",
-                        "Correct, extra & missed",
-                      ],
-                      [
-                        "improvement",
-                        "Model Improvement",
-                        "Compare with baseline",
-                      ],
-                      ["density", "Error Density", "Find error clusters"],
-                    ].map(([id, title, description]) => (
+                      ["errors", "Prediction Errors"],
+                      ["improvement", "Model Improvement"],
+                      ["density", "Error Density"],
+                    ].map(([id, label]) => (
                       <button
                         key={id}
                         type="button"
-                        className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                        className={heatmapType === id ? "selected" : ""}
                         aria-pressed={heatmapType === id}
-                        onClick={() => {
-                          setHeatmapType(id);
-                          setExperimentTab("Heatmaps");
-                        }}
+                        onClick={() => setHeatmapType(id)}
                       >
-                        <span className="analysis-tab-title">{title}</span>
-                        <span className="analysis-tab-description">
-                          {description}
-                        </span>
+                        {label}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div className="analysis-group">
-                  <p className="analysis-group-label">Vessel Structure</p>
+                <div className="visualization-group">
+                  <span className="visualization-label">Vessel Structure</span>
 
-                  <div className="analysis-tab-list">
+                  <div className="visualization-buttons">
                     {[
-                      ["lcc", "LCC Analysis", "See what filtering removes"],
-                      ["mask", "Vessel Masks", "Compare segmentation masks"],
-                    ].map(([id, title, description]) => (
+                      ["lcc", "LCC Analysis"],
+                      ["mask", "Vessel Masks"],
+                    ].map(([id, label]) => (
                       <button
                         key={id}
                         type="button"
-                        className={`analysis-tab ${heatmapType === id ? "selected" : ""}`}
+                        className={heatmapType === id ? "selected" : ""}
                         aria-pressed={heatmapType === id}
                         onClick={() => setHeatmapType(id)}
                       >
-                        <span className="analysis-tab-title">{title}</span>
-                        <span className="analysis-tab-description">
-                          {description}
-                        </span>
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -607,7 +593,7 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                   <h2 className="experiment-title">Segmentation Heatmaps</h2>
 
                   {/* Heatmap type */}
-                  <div className="view-controls">
+                  <div className="experimwnr-switch">
                     {[
                       ["errors", "Prediction Errors"],
                       ["improvement", "Model Improvement"],
