@@ -94,7 +94,7 @@ def load_mask(path, scan_shape, scan_affine):
         return None, "Mask and scan have different voxel grids"
     return mask > 0.5, None
 
-DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-segmentation/releases/download/demo-data/demo_cases_v2.zip"
+DEMO_ARCHIVE_URL = "https://github.com/g-maanasi/connectivity-aware-3d-vessel-segmentation/releases/download/demo-data-v3/demo_cases_v3.zip"
 
 @st.cache_resource(show_spinner="Downloading demo scans…")
 def ensure_demo_cases(url):
@@ -151,7 +151,7 @@ def ensure_demo_cases(url):
 
 def cases_available():
     cases = {}
-    for root in (REPO_ROOT / "app/demo_cases", REPO_ROOT / "runs/demo"):
+    for root in (REPO_ROOT / "app/demo_cases/merged_cases",):
         if root.is_dir():
             for scan in sorted(root.rglob("scan.nii.gz")):
                 key = f"{root.relative_to(REPO_ROOT)}/{scan.parent.relative_to(root)}"

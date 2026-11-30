@@ -16,3 +16,4 @@ app/research_dashboard/node_modules/
 /app/demo_cases/combined_30epochs_gaussian/
 /runs/demo/published_v1/
 /runs/demo/demo_download_*/
+/app/demo_cases/merged_cases/
