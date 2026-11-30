@@ -671,6 +671,53 @@ function Dashboard({ data, setStateValue, setTriggerValue }) {
                         />
                       )}
                     </div>
+                    {/* LCC statistics */}
+                    {heatmapType === "lcc" && data.lccStats && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                          gap: 12,
+                          marginTop: 16,
+                        }}
+                      >
+                        {[
+                          [
+                            "Connected Components",
+                            data.lccStats.components,
+                            "Regions before LCC",
+                          ],
+                          [
+                            "False Positives Removed",
+                            data.lccStats.falsePositivesRemoved,
+                            "Incorrect vessel voxels deleted",
+                          ],
+                          [
+                            "Correct Voxels Lost",
+                            data.lccStats.correctVoxelsRemoved,
+                            "Correct vessel voxels deleted",
+                          ],
+                        ].map(([title, value, description]) => (
+                          <div
+                            key={title}
+                            style={{
+                              padding: 16,
+                              borderRadius: 12,
+                              background: "rgba(120, 140, 150, 0.10)",
+                            }}
+                          >
+                            <p className="fine-print">{title}</p>
+
+                            <h2 style={{ margin: "8px 0" }}>
+                              {Number(value).toLocaleString()}
+                            </h2>
+
+                            <p className="fine-print">{description}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
 
                     {!data.heatmaps?.[heatmapType] && (
                       <p className="fine-print">

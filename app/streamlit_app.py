@@ -128,12 +128,12 @@ def largest_component_mask(path, modified):
     )
 
     if count == 0:
-        return np.zeros_like(mask, dtype=bool)
+        return np.zeros_like(mask, dtype=bool), 0
 
     sizes = np.bincount(labels.ravel())
     sizes[0] = 0
 
-    return labels == np.argmax(sizes)
+    return labels == np.argmax(sizes), int(count)
 
 def heatmap_urls(baseline, predicted, truth, lcc=None):
     """Create glowing segmentation heatmaps for one CT slice."""
@@ -364,6 +364,7 @@ def prepare_case(ui, cases, calculate):
 
     # Generate heatmaps for the selected slice
     heatmaps = {}
+    lcc_stats = None
 
     selected = masks[ui["model"]]
     baseline = masks["baseline"]
@@ -375,12 +376,28 @@ def prepare_case(ui, cases, calculate):
         if ui["page"] == "Experiments":
             model_path = folder / MODELS[ui["model"]][1]
 
-            lcc_volume = largest_component_mask(
-                str(model_path),
-                model_path.stat().st_mtime_ns,
-            )
+            
+        lcc_volume, component_count = largest_component_mask(
+            str(model_path),
+            model_path.stat().st_mtime_ns,
+        )
 
-            lcc_slice = np.rot90(
+        # Find the predicted vessel voxels removed by LCC
+        removed = selected & ~lcc_volume
+
+        # Calculate statistics for the whole 3D scan
+        lcc_stats = {
+            "components": component_count,
+            "falsePositivesRemoved": int(
+                np.count_nonzero(removed & ~truth)
+            ),
+            "correctVoxelsRemoved": int(
+                np.count_nonzero(removed & truth)
+            ),
+        }
+
+
+        lcc_slice = np.rot90(
                 np.take(lcc_volume, index, axis=axis)
             )
 
@@ -460,6 +477,7 @@ def prepare_case(ui, cases, calculate):
         reference=reference,
         panels=panels,
         heatmaps=heatmaps,
+        lccStats=lcc_stats,
         mesh=asset,
         meshOptions=available,
         results=results,
